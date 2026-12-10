@@ -26,6 +26,7 @@ const empty = document.querySelector('#empty');
 const syncStatus = document.querySelector('#sync-status');
 const connection = document.querySelector('#connection');
 const offlineStatus = document.querySelector('#offline-status');
+const demoStatus = document.querySelector('#demo-status');
 const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' });
 const dates = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeZone: 'UTC' });
 const statusLabels = {
@@ -34,6 +35,7 @@ const statusLabels = {
   rejected: 'Ошибка отправки',
 };
 const offlineAccessKey = 'finance-offline-session-expiry';
+const offlineDemoKey = 'finance-offline-demo';
 const localDevelopment = location.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(location.hostname);
 let accessGranted = false;
 let expiresOnDevice = 0;
@@ -266,9 +268,11 @@ function lockAccess(message = '') {
   accessGranted = false;
   expiresOnDevice = 0;
   localStorage.removeItem(offlineAccessKey);
+  localStorage.removeItem(offlineDemoKey);
   content.hidden = true;
   nav.hidden = true;
   signOut.hidden = true;
+  demoStatus.hidden = true;
   save.disabled = true;
   expenseHistory = [];
   renderedHistory = undefined;
@@ -280,14 +284,22 @@ function lockAccess(message = '') {
   setFeedback(loginFeedback, message);
 }
 
-async function grantAccess(expiresAt) {
+async function grantAccess(expiresAt, demo = false) {
   accessGranted = true;
   expiresOnDevice = expiresAt ?? 0;
-  if (expiresAt) localStorage.setItem(offlineAccessKey, String(expiresAt));
+  if (expiresAt) {
+    localStorage.setItem(offlineAccessKey, String(expiresAt));
+    localStorage.removeItem(offlineDemoKey);
+  }
+  if (demo) {
+    localStorage.setItem(offlineDemoKey, '1');
+    localStorage.removeItem(offlineAccessKey);
+  }
   loginScreen.hidden = true;
   content.hidden = false;
   nav.hidden = false;
-  signOut.hidden = localDevelopment;
+  signOut.hidden = !expiresAt;
+  demoStatus.hidden = !demo;
 
   await showExpenses();
   if (!accessGranted) return;
@@ -299,16 +311,19 @@ async function grantAccess(expiresAt) {
 async function restoreAccess() {
   if (localDevelopment) return grantAccess();
   const cachedExpiry = Number(localStorage.getItem(offlineAccessKey));
+  const cachedDemo = localStorage.getItem(offlineDemoKey) === '1';
   let session;
   try {
     const response = await fetch('/api/session', { signal: AbortSignal.timeout(3500) });
     if (!response.ok) throw new Error('Session status is unavailable');
     session = await response.json();
   } catch {
+    if (cachedDemo) return grantAccess(undefined, true);
     if (cachedExpiry > Date.now()) return grantAccess(cachedExpiry);
     lockAccess('Для первого входа подключитесь к интернету.');
     return;
   }
+  if (session.demo === true && !session.required && session.authenticated) return grantAccess(undefined, true);
   if (session.required && session.authenticated && session.expiresAt > Date.now()) return grantAccess(session.expiresAt);
   lockAccess();
 }
@@ -353,7 +368,7 @@ signOut.addEventListener('click', async () => {
 });
 
 window.addEventListener('storage', (event) => {
-  if (event.key === offlineAccessKey && !event.newValue && accessGranted && !localDevelopment) lockAccess();
+  if (event.key === offlineAccessKey && !event.newValue && accessGranted && expiresOnDevice) lockAccess();
 });
 
 function resetForm() {
