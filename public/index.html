@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f6f7f2">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/icon-192.png">
+    <link rel="apple-touch-icon" href="/icon-192.png">
+    <link rel="stylesheet" href="/app.css">
+    <script type="module" src="/app.js"></script>
+    <title>Финансовая грамотность — расходы</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand"><img src="/icon-192.png" width="34" height="34" alt="">Финансовая грамотность</div>
+        <nav class="app-nav" aria-label="Разделы приложения">
+          <a href="#expenses" aria-current="page">Расходы</a>
+          <a href="#history">История</a>
+        </nav>
+        <span class="connection" id="connection" role="status">Проверяем связь</span>
+      </div>
+    </header>
+
+    <main>
+      <section class="app-screen" id="expenses-screen" aria-labelledby="new-expense">
+        <h1 id="new-expense" tabindex="-1">Новый расход</h1>
+        <div class="card">
+          <form id="expense-form">
+            <label for="amount">Сумма</label>
+            <div class="amount-field">
+              <input id="amount" name="amount" type="text" inputmode="decimal" placeholder="0,00" maxlength="13" autocomplete="off" required>
+              <span aria-label="Рубли">₽</span>
+            </div>
+            <label for="category">Категория</label>
+            <select id="category" name="category" required></select>
+            <label for="subcategory">Подкатегория</label>
+            <select id="subcategory" name="subcategory"></select>
+            <div class="expense-moment">
+              <div>
+                <label for="date">Дата расхода</label>
+                <input id="date" name="date" type="date" required>
+              </div>
+              <div>
+                <label for="time">Время</label>
+                <input id="time" name="time" type="time" required>
+              </div>
+            </div>
+            <label for="comment">Комментарий <span class="optional">необязательно</span></label>
+            <textarea id="comment" name="comment" rows="2" placeholder="Например, хлеб и молоко"></textarea>
+            <button type="submit" id="save" disabled>Записать расход</button>
+            <button type="button" class="cancel-edit" id="cancel-edit" hidden>Отменить редактирование</button>
+          </form>
+          <p class="feedback" id="feedback" role="status"></p>
+          <noscript>Для записи расходов включите JavaScript.</noscript>
+        </div>
+      </section>
+
+      <section class="app-screen" id="history-screen" aria-labelledby="history-title" hidden>
+        <h1 id="history-title" tabindex="-1">История расходов</h1>
+        <div class="card">
+          <p class="muted" id="sync-status" role="status"></p>
+          <p class="empty muted" id="empty">Загружаем расходы…</p>
+          <ul class="expenses" id="expenses" aria-label="Записанные расходы"></ul>
+          <p class="feedback" id="history-feedback" role="status"></p>
+        </div>
+      </section>
+      <p class="muted offline-status" id="offline-status" role="status"></p>
+    </main>
+  </body>
+</html>
