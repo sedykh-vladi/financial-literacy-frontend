@@ -1,6 +1,8 @@
-import { listPendingExpenses, updateStatus } from './storage.js';
+import { listPendingExpenses, mergeServerExpenses, updateStatus } from './storage.js';
 
 export const syncTag = 'sync-expenses';
+
+export class SessionRequiredError extends Error {}
 
 export async function syncExpenses() {
   for (const expense of await listPendingExpenses()) {
@@ -15,6 +17,7 @@ export async function syncExpenses() {
       signal: AbortSignal.timeout(10_000),
     });
 
+    if (response.status === 401) throw new SessionRequiredError();
     if (response.status === 400 || response.status === 409) {
       await updateStatus(expense, 'rejected');
       continue;
@@ -24,4 +27,9 @@ export async function syncExpenses() {
     }
     await updateStatus(expense, 'synced');
   }
+
+  const response = await fetch('/api/expense-changes', { signal: AbortSignal.timeout(10_000) });
+  if (response.status === 401) throw new SessionRequiredError();
+  if (!response.ok) throw new Error('Expense history was not received');
+  await mergeServerExpenses(await response.json());
 }

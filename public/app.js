@@ -1,7 +1,13 @@
 import { categories, maxCommentLength, parseRubles, subcategories, suggestCategory, suggestSubcategory, validExpense } from './expense.js';
 import { deleteLocalExpense, listLocalExpenses, listPendingExpenses, saveLocalExpense, updateLocalExpense } from './storage.js';
-import { syncExpenses, syncTag } from './sync.js';
+import { SessionRequiredError, syncExpenses, syncTag } from './sync.js';
 
+const content = document.querySelector('#app-content');
+const nav = document.querySelector('.app-nav');
+const loginScreen = document.querySelector('#login-screen');
+const loginForm = document.querySelector('#login-form');
+const loginFeedback = document.querySelector('#login-feedback');
+const signOut = document.querySelector('#sign-out');
 const form = document.querySelector('#expense-form');
 const { amount, category, subcategory, date, time, comment } = form.elements;
 const formTitle = document.querySelector('#new-expense');
@@ -27,6 +33,10 @@ const statusLabels = {
   synced: 'Синхронизировано',
   rejected: 'Ошибка отправки',
 };
+const offlineAccessKey = 'finance-offline-session-expiry';
+const localDevelopment = location.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(location.hostname);
+let accessGranted = false;
+let expiresOnDevice = 0;
 let syncing = false;
 let retryRequested = false;
 let syncFailed = false;
@@ -171,7 +181,9 @@ function renderHistory() {
 }
 
 async function showExpenses() {
+  if (!accessGranted) return;
   const expenses = await listLocalExpenses();
+  if (!accessGranted) return;
   expenseHistory = expenses.filter((expense) => !expense.deleted);
   expenseHistory.sort((a, b) => b.date.localeCompare(a.date)
     || (b.time ?? '').localeCompare(a.time ?? '') || b.addedAt - a.addedAt);
@@ -198,7 +210,7 @@ function reportReadError() {
 }
 
 async function requestSync() {
-  if (!navigator.onLine) return;
+  if (!accessGranted || !navigator.onLine) return;
   if (syncing) {
     retryRequested = true;
     return;
@@ -211,7 +223,11 @@ async function requestSync() {
       try {
         await syncExpenses();
         syncFailed = false;
-      } catch {
+      } catch (error) {
+        if (error instanceof SessionRequiredError) {
+          lockAccess('Войдите снова, чтобы продолжить синхронизацию.');
+          return;
+        }
         syncFailed = true;
       }
       await showExpenses();
@@ -238,13 +254,107 @@ function showConnection() {
 function showOfflineReadiness() {
   if (!navigator.serviceWorker.controller) return;
   offlineStatus.textContent = 'Приложение готово к работе без интернета.';
-  void registerBackgroundSync().catch(() => {});
+  if (accessGranted) void registerBackgroundSync().catch(() => {});
 }
 
 function setFeedback(element, message, error = false) {
   element.dataset.error = String(error);
   element.textContent = message;
 }
+
+function lockAccess(message = '') {
+  accessGranted = false;
+  expiresOnDevice = 0;
+  localStorage.removeItem(offlineAccessKey);
+  content.hidden = true;
+  nav.hidden = true;
+  signOut.hidden = true;
+  save.disabled = true;
+  expenseHistory = [];
+  renderedHistory = undefined;
+  list.replaceChildren();
+  resetForm();
+  setFeedback(feedback, '');
+  setFeedback(historyFeedback, '');
+  loginScreen.hidden = false;
+  setFeedback(loginFeedback, message);
+}
+
+async function grantAccess(expiresAt) {
+  accessGranted = true;
+  expiresOnDevice = expiresAt ?? 0;
+  if (expiresAt) localStorage.setItem(offlineAccessKey, String(expiresAt));
+  loginScreen.hidden = true;
+  content.hidden = false;
+  nav.hidden = false;
+  signOut.hidden = localDevelopment;
+
+  await showExpenses();
+  if (!accessGranted) return;
+  autofillCategories();
+  save.disabled = false;
+  scheduleSync();
+}
+
+async function restoreAccess() {
+  if (localDevelopment) return grantAccess();
+  const cachedExpiry = Number(localStorage.getItem(offlineAccessKey));
+  let session;
+  try {
+    const response = await fetch('/api/session', { signal: AbortSignal.timeout(3500) });
+    if (!response.ok) throw new Error('Session status is unavailable');
+    session = await response.json();
+  } catch {
+    if (cachedExpiry > Date.now()) return grantAccess(cachedExpiry);
+    lockAccess('Для первого входа подключитесь к интернету.');
+    return;
+  }
+  if (session.required && session.authenticated && session.expiresAt > Date.now()) return grantAccess(session.expiresAt);
+  lockAccess();
+}
+
+loginForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const submit = loginForm.querySelector('button');
+  submit.disabled = true;
+  setFeedback(loginFeedback, '');
+  try {
+    const response = await fetch('/api/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: loginForm.elements.password.value }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status === 401) return setFeedback(loginFeedback, 'Неверный пароль.', true);
+    if (response.status === 429) return setFeedback(loginFeedback, 'Подождите минуту и попробуйте снова.', true);
+    if (!response.ok) throw new Error('Login failed');
+    const { expiresAt } = await response.json();
+    if (!(expiresAt > Date.now())) throw new Error('Invalid session expiry');
+    loginForm.reset();
+    await grantAccess(expiresAt);
+  } catch {
+    setFeedback(loginFeedback, 'Не удалось войти. Проверьте подключение и повторите попытку.', true);
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+signOut.addEventListener('click', async () => {
+  signOut.disabled = true;
+  try {
+    const response = await fetch('/api/session', { method: 'DELETE', signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) throw new Error('Logout failed');
+    lockAccess('Вы вышли из аккаунта.');
+  } catch {
+    offlineStatus.textContent = 'Для выхода подключитесь к интернету и попробуйте снова.';
+  } finally {
+    signOut.disabled = false;
+  }
+});
+
+window.addEventListener('storage', (event) => {
+  if (event.key === offlineAccessKey && !event.newValue && accessGranted && !localDevelopment) lockAccess();
+});
 
 function resetForm() {
   editingExpense = undefined;
@@ -418,6 +528,7 @@ document.addEventListener('visibilitychange', () => {
 });
 setInterval(() => {
   if (document.hidden) return;
+  if (expiresOnDevice && expiresOnDevice <= Date.now()) lockAccess('Срок входа истёк. Войдите снова.');
   autofillMoment(true);
   if (!syncing) void requestSync();
 }, 10_000);
@@ -435,11 +546,7 @@ if ('serviceWorker' in navigator) {
 }
 
 if (typeof crypto.randomUUID === 'function') {
-  void showExpenses().then(() => {
-    autofillCategories();
-    save.disabled = false;
-    return requestSync();
-  }).catch(reportReadError);
+  void restoreAccess().catch(reportReadError);
 } else {
-  offlineStatus.textContent = 'Откройте приложение через HTTPS или localhost.';
+  lockAccess('Откройте приложение через HTTPS.');
 }
