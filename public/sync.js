@@ -10,7 +10,7 @@ export async function syncExpenses() {
     const mutation = deleted
       ? { id, revision, deleted: true }
       : { id, revision, amount, category, date, time, subcategory, comment };
-    const response = await fetch('/api/expenses', {
+    const response = await fetch(expense.kind === 'income' ? '/api/incomes' : '/api/expenses', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(mutation),
@@ -28,8 +28,11 @@ export async function syncExpenses() {
     await updateStatus(expense, 'synced');
   }
 
-  const response = await fetch('/api/expense-changes', { signal: AbortSignal.timeout(10_000) });
-  if (response.status === 401) throw new SessionRequiredError();
-  if (!response.ok) throw new Error('Expense history was not received');
-  await mergeServerExpenses(await response.json());
+  for (const kind of ['expense', 'income']) {
+    const response = await fetch(`/api/${kind}-changes`, { signal: AbortSignal.timeout(10_000) });
+    if (response.status === 401) throw new SessionRequiredError();
+    if (!response.ok) throw new Error('Transaction history was not received');
+    const records = await response.json();
+    await mergeServerExpenses(records.map(record => ({ ...record, kind })));
+  }
 }

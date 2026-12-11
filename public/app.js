@@ -1,4 +1,4 @@
-import { categories, maxCommentLength, parseRubles, subcategories, suggestCategory, suggestSubcategory, validExpense } from './expense.js';
+import { categories, incomeCategories, maxCommentLength, parseRubles, subcategories, suggestCategory, suggestSubcategory, validExpense } from './expense.js';
 import { deleteLocalExpense, listLocalExpenses, listPendingExpenses, saveLocalExpense, updateLocalExpense } from './storage.js';
 import { SessionRequiredError, syncExpenses, syncTag } from './sync.js';
 
@@ -9,7 +9,7 @@ const loginForm = document.querySelector('#login-form');
 const loginFeedback = document.querySelector('#login-feedback');
 const signOut = document.querySelector('#sign-out');
 const form = document.querySelector('#expense-form');
-const { amount, category, subcategory, date, time, comment } = form.elements;
+const { kind, amount, category, subcategory, date, time, comment } = form.elements;
 const formTitle = document.querySelector('#new-expense');
 const historyTitle = document.querySelector('#history-title');
 const screens = {
@@ -93,14 +93,26 @@ function showSubcategories() {
 
 function autofillCategories() {
   if (manualSubcategory) return;
-  if (!manualCategory) category.value = suggestCategory(expenseHistory);
+  if (!manualCategory) category.value = suggestCategory(expenseHistory, kind.value);
   showSubcategories();
 }
 
-for (const [value, label] of Object.entries(categories)) {
-  category.add(new Option(label, value));
+function configureKind() {
+  const income = kind.value === 'income';
+  const choices = income ? incomeCategories : categories;
+  category.replaceChildren(...Object.entries(choices).map(([value, label]) => new Option(label, value)));
+  formTitle.textContent = income ? 'Новый доход' : 'Новый расход';
+  save.textContent = income ? 'Записать доход' : 'Записать расход';
+  comment.placeholder = income ? 'Например, премия за ноябрь' : 'Например, хлеб и молоко';
+  manualCategory = false;
+  manualSubcategory = false;
+  autofillCategories();
 }
-autofillCategories();
+kind.addEventListener('change', () => {
+  configureKind();
+  setFeedback(feedback, '');
+});
+configureKind();
 comment.maxLength = maxCommentLength;
 autofillMoment();
 
@@ -125,10 +137,11 @@ function renderExpense(expense) {
   const item = document.createElement('li');
   const description = document.createElement('div');
   description.className = 'expense-description';
-  const categoryLabel = categories[expense.category];
+  const income = expense.kind === 'income';
+  const categoryLabel = (income ? incomeCategories : categories)[expense.category];
   const subcategoryLabel = subcategories[expense.category]?.[expense.subcategory];
   const dayLabel = dates.format(new Date(expense.date));
-  const amountLabel = rubles.format(expense.amount / 100);
+  const amountLabel = (income ? '+' : '−') + rubles.format(expense.amount / 100);
   description.append(
     textElement('strong', 'category-name', subcategoryLabel ? `${categoryLabel} · ${subcategoryLabel}` : categoryLabel),
     textElement('span', 'muted expense-date', expense.time ? `${dayLabel}, ${expense.time}` : dayLabel),
@@ -140,7 +153,7 @@ function renderExpense(expense) {
   menu.dataset.id = expense.id;
   const toggle = document.createElement('summary');
   toggle.className = 'expense-menu-toggle';
-  toggle.setAttribute('aria-label', `Действия с расходом «${categoryLabel}» на ${amountLabel}`);
+  toggle.setAttribute('aria-label', `Действия с операцией «${categoryLabel}» на ${amountLabel}`);
   const dots = textElement('span', 'expense-menu-icon', '⋯');
   dots.setAttribute('aria-hidden', 'true');
   toggle.append(dots);
@@ -195,7 +208,7 @@ async function showExpenses() {
     renderedHistory = historyView;
   }
   empty.hidden = expenseHistory.length > 0;
-  empty.textContent = 'Здесь появятся записанные расходы.';
+  empty.textContent = 'Здесь появятся записанные операции.';
 
   const pending = expenses.filter((expense) => expense.status === 'pending').length;
   const failedDeletion = expenses.some((expense) => expense.deleted && expense.status === 'rejected');
@@ -208,7 +221,7 @@ async function showExpenses() {
 
 function reportReadError() {
   empty.hidden = false;
-  empty.textContent = 'Не удалось прочитать расходы с устройства.';
+  empty.textContent = 'Не удалось прочитать операции с устройства.';
 }
 
 async function requestSync() {
@@ -373,9 +386,11 @@ window.addEventListener('storage', (event) => {
 
 function resetForm() {
   editingExpense = undefined;
+  const previousKind = kind.value;
   form.reset();
-  formTitle.textContent = 'Новый расход';
-  save.textContent = 'Записать расход';
+  kind.value = previousKind;
+  kind.disabled = false;
+  configureKind();
   cancelEdit.hidden = true;
   time.required = true;
   editedMoment.date = false;
@@ -388,7 +403,10 @@ function resetForm() {
 
 function editExpense(expense) {
   editingExpense = expense;
-  formTitle.textContent = 'Редактировать расход';
+  kind.value = expense.kind ?? 'expense';
+  kind.disabled = true;
+  configureKind();
+  formTitle.textContent = kind.value === 'income' ? 'Редактировать доход' : 'Редактировать расход';
   save.textContent = 'Сохранить изменения';
   cancelEdit.hidden = false;
   amount.value = (expense.amount / 100).toFixed(2).replace('.', ',');
@@ -423,6 +441,7 @@ form.addEventListener('submit', async (event) => {
   autofillMoment();
   const editing = editingExpense;
   const expense = {
+    kind: kind.value,
     id: editing?.id ?? crypto.randomUUID(),
     amount: parseRubles(amount.value),
     category: category.value,
@@ -445,7 +464,7 @@ form.addEventListener('submit', async (event) => {
   try {
     if (editing) {
       if (!(await updateLocalExpense(expense, editing.revision))) {
-        setFeedback(feedback, 'Расход уже изменён. Откройте актуальную запись в истории.', true);
+        setFeedback(feedback, 'Операция уже изменена. Откройте актуальную запись в истории.', true);
         return;
       }
     } else {
@@ -458,12 +477,12 @@ form.addEventListener('submit', async (event) => {
       setFeedback(historyFeedback, 'Изменения сохранены на устройстве.');
       navigateTo('history');
     } else {
-      setFeedback(feedback, 'Расход записан на устройстве.');
+      setFeedback(feedback, expense.kind === 'income' ? 'Доход записан на устройстве.' : 'Расход записан на устройстве.');
       amount.focus();
     }
     scheduleSync();
   } catch {
-    setFeedback(feedback, 'Не удалось сохранить расход на устройстве. Повторите попытку.', true);
+    setFeedback(feedback, 'Не удалось сохранить операцию на устройстве. Повторите попытку.', true);
   } finally {
     save.disabled = false;
     cancelEdit.disabled = false;
@@ -501,13 +520,13 @@ list.addEventListener('click', async (event) => {
     editExpense(expense);
     return;
   }
-  if (!window.confirm('Удалить этот расход?')) return;
+  if (!window.confirm(expense.kind === 'income' ? 'Удалить этот доход?' : 'Удалить этот расход?')) return;
 
   button.disabled = true;
   try {
     if (!(await deleteLocalExpense(expense.id, expense.revision))) {
       await showExpenses().catch(reportReadError);
-      setFeedback(historyFeedback, 'Расход уже изменён. Проверьте актуальную запись в истории.', true);
+      setFeedback(historyFeedback, 'Операция уже изменена. Проверьте актуальную запись в истории.', true);
       return;
     }
     await showExpenses().catch(reportReadError);
@@ -515,10 +534,10 @@ list.addEventListener('click', async (event) => {
       resetForm();
       setFeedback(feedback, '');
     }
-    setFeedback(historyFeedback, 'Расход удалён на устройстве.');
+    setFeedback(historyFeedback, 'Операция удалена на устройстве.');
     scheduleSync();
   } catch {
-    setFeedback(historyFeedback, 'Не удалось удалить расход на устройстве. Повторите попытку.', true);
+    setFeedback(historyFeedback, 'Не удалось удалить операцию на устройстве. Повторите попытку.', true);
   } finally {
     button.disabled = false;
   }

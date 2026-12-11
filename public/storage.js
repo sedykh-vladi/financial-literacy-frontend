@@ -5,7 +5,7 @@ function openDatabase() {
 
   database = new Promise((resolve, reject) => {
     // Older tabs cannot send new records using the old payload after this upgrade.
-    const request = indexedDB.open('finance-expenses', 3);
+    const request = indexedDB.open('finance-expenses', 4);
     request.onupgradeneeded = ({ oldVersion }) => {
       if (oldVersion === 0) {
         const store = request.result.createObjectStore('expenses', { keyPath: 'id' });
@@ -13,6 +13,7 @@ function openDatabase() {
         return;
       }
 
+      if (oldVersion >= 3) return;
       const requestCursor = request.transaction.objectStore('expenses').openCursor();
       requestCursor.onsuccess = () => {
         const cursor = requestCursor.result;
@@ -82,7 +83,7 @@ export function updateLocalExpense(expense, revision) {
 
 export function deleteLocalExpense(id, revision) {
   return changeAtRevision(id, revision, (store) => {
-    store.put({ id, revision: revision + 1, deleted: true, status: 'pending' });
+    store.put({ id, kind: current.kind ?? 'expense', revision: revision + 1, deleted: true, status: 'pending' });
   });
 }
 
