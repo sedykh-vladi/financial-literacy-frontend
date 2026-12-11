@@ -15,15 +15,32 @@
     <header class="topbar">
       <div class="topbar-inner">
         <div class="brand"><img src="/icon-192.png" width="34" height="34" alt="">Финансовая грамотность</div>
-        <nav class="app-nav" aria-label="Разделы приложения">
+        <nav class="app-nav" aria-label="Разделы приложения" hidden>
           <a href="#expenses" aria-current="page">Расходы</a>
           <a href="#history">История</a>
         </nav>
-        <span class="connection" id="connection" role="status">Проверяем связь</span>
+        <div class="account-controls">
+          <span class="connection" id="connection" role="status">Проверяем связь</span>
+          <button type="button" class="sign-out" id="sign-out" hidden>Выйти</button>
+        </div>
       </div>
     </header>
 
-    <main>
+    <main id="login-screen" hidden>
+      <section class="app-screen" aria-labelledby="login-title">
+        <h1 id="login-title">Вход</h1>
+        <div class="card">
+          <form id="login-form">
+            <label for="owner-password">Пароль владельца</label>
+            <input id="owner-password" name="password" type="password" autocomplete="current-password" minlength="16" maxlength="256" required>
+            <button type="submit">Войти</button>
+          </form>
+          <p class="feedback" id="login-feedback" role="status"></p>
+        </div>
+      </section>
+    </main>
+
+    <main id="app-content" hidden>
       <section class="app-screen" id="expenses-screen" aria-labelledby="new-expense">
         <h1 id="new-expense" tabindex="-1">Новый расход</h1>
         <div class="card">
@@ -67,6 +84,7 @@
         </div>
       </section>
       <p class="muted offline-status" id="offline-status" role="status"></p>
+      <p class="muted offline-status" id="demo-status" hidden>Тестовая версия</p>
     </main>
   </body>
 </html>

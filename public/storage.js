@@ -89,7 +89,23 @@ export function deleteLocalExpense(id, revision) {
 export function updateStatus({ id, revision }, status) {
   return changeAtRevision(id, revision, (store, current) => {
     if (current.status !== 'pending') return;
-    if (current.deleted && status === 'synced') store.delete(id);
-    else store.put({ ...current, status });
+    store.put({ ...current, status });
+  });
+}
+
+export function mergeServerExpenses(records) {
+  return useStore('readwrite', (store) => {
+    const request = store.getAll();
+    request.onsuccess = () => {
+      const local = new Map(request.result.map((record) => [record.id, record]));
+      for (const record of records) {
+        const current = local.get(record.id);
+        if (current && (current.status !== 'synced' || current.revision >= record.revision)) continue;
+        const synced = { ...record, status: 'synced' };
+        if (!record.deleted) synced.addedAt = current?.addedAt ?? Date.parse(`${record.date}T${record.time ?? '00:00'}`);
+        store.put(synced);
+      }
+    };
+    return request;
   });
 }
