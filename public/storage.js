@@ -5,14 +5,16 @@ function openDatabase() {
 
   database = new Promise((resolve, reject) => {
     // Older tabs cannot send new records using the old payload after this upgrade.
-    const request = indexedDB.open('finance-expenses', 3);
+    const request = indexedDB.open('finance-expenses', 5);
     request.onupgradeneeded = ({ oldVersion }) => {
+      if (oldVersion < 5) request.result.createObjectStore('loans', { keyPath: 'id' });
       if (oldVersion === 0) {
         const store = request.result.createObjectStore('expenses', { keyPath: 'id' });
         store.createIndex('status', 'status');
         return;
       }
 
+      if (oldVersion >= 3) return;
       const requestCursor = request.transaction.objectStore('expenses').openCursor();
       requestCursor.onsuccess = () => {
         const cursor = requestCursor.result;
@@ -37,11 +39,11 @@ function openDatabase() {
   return database;
 }
 
-async function useStore(mode, operation) {
+async function useStore(mode, operation, storeName = 'expenses') {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction('expenses', mode);
-    const request = operation(transaction.objectStore('expenses'));
+    const transaction = db.transaction(storeName, mode);
+    const request = operation(transaction.objectStore(storeName));
     transaction.oncomplete = () => resolve(request.result);
     transaction.onabort = () => reject(transaction.error ?? new Error('Storage transaction aborted'));
   });
@@ -81,15 +83,46 @@ export function updateLocalExpense(expense, revision) {
 }
 
 export function deleteLocalExpense(id, revision) {
-  return changeAtRevision(id, revision, (store) => {
-    store.put({ id, revision: revision + 1, deleted: true, status: 'pending' });
+  return changeAtRevision(id, revision, (store, current) => {
+    store.put({ ...current, kind: current.kind ?? 'expense', revision: revision + 1, deleted: true, status: 'pending' });
   });
 }
 
 export function updateStatus({ id, revision }, status) {
   return changeAtRevision(id, revision, (store, current) => {
     if (current.status !== 'pending') return;
-    if (current.deleted && status === 'synced') store.delete(id);
-    else store.put({ ...current, status });
+    store.put({ ...current, status });
   });
+}
+
+export function mergeServerExpenses(records) {
+  return useStore('readwrite', (store) => {
+    const request = store.getAll();
+    request.onsuccess = () => {
+      const local = new Map(request.result.map((record) => [record.id, record]));
+      for (const record of records) {
+        const current = local.get(record.id);
+        if (current && (current.status !== 'synced' || current.revision >= record.revision)) continue;
+        const synced = { ...record, status: 'synced' };
+        if (!record.deleted) synced.addedAt = current?.addedAt ?? Date.parse(`${record.date}T${record.time ?? '00:00'}`);
+        store.put(synced);
+      }
+    };
+    return request;
+  });
+}
+
+export function listLoanEntries() {
+  return useStore('readonly', store => store.getAll(), 'loans');
+}
+
+export function saveLoanEntry(entry) {
+  return useStore('readwrite', store => store.put(entry), 'loans');
+}
+
+export function mergeLoanEntries(entries) {
+  return useStore('readwrite', store => {
+    for (const entry of entries) store.put({ ...entry, status: 'synced' });
+    return store.count();
+  }, 'loans');
 }

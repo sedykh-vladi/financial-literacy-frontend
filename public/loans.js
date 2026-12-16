@@ -1,0 +1,104 @@
+import { parseRubles } from './expense.js';
+import { listLoanEntries, saveLoanEntry } from './storage.js';
+
+const currency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' });
+const money = amount => currency.format(amount / 100);
+const dateLabel = date => date.split('-').reverse().join('.');
+const statuses = { pending: ' · ожидает отправки', rejected: ' · отклонено при синхронизации', synced: '' };
+
+export function setupLoans(scheduleSync) {
+  const section = document.querySelector('#loans-screen');
+  const create = section.querySelector('#loan-form');
+  const payment = section.querySelector('#payment-form');
+  const choices = payment.elements.loanId;
+  const list = section.querySelector('#loan-list');
+  const feedback = section.querySelector('#loan-feedback');
+  let previousView;
+
+  function today() {
+    const now = new Date();
+    return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  }
+  create.elements.date.value = payment.elements.date.value = today();
+
+  async function render() {
+    const entries = await listLoanEntries();
+    const view = JSON.stringify(entries);
+    if (previousView === view) return;
+    previousView = view;
+    const selected = choices.value;
+    const loans = entries.filter(row => !row.loanId);
+    choices.replaceChildren();
+    list.replaceChildren();
+    if (!loans.length) list.textContent = 'Пока нет кредитов.';
+    for (const loan of loans) {
+      const payments = entries.filter(row => row.loanId === loan.id).sort((a,b) => b.date.localeCompare(a.date));
+      const balance = payments.reduce((sum, row) => row.status === 'rejected' ? sum : sum - row.amount + row.interest, loan.amount);
+      const card = document.createElement('article');
+      card.className = 'card';
+      const title = document.createElement('h2');
+      title.textContent = loan.name;
+      const initial = document.createElement('p');
+      initial.textContent = `На ${dateLabel(loan.date)}: ${money(loan.amount)}${statuses[loan.status]}`;
+      const remaining = document.createElement('strong');
+      remaining.textContent = balance === 0 ? 'Кредит погашен' : `Остаток долга: ${money(balance)}`;
+      card.append(title, initial, remaining);
+      for (const row of payments) {
+        const line = document.createElement('p');
+        line.textContent = `${dateLabel(row.date)} · Выплата ${money(row.amount)}${row.interest ? ', проценты ' + money(row.interest) : ''}${statuses[row.status]}`;
+        card.append(line);
+      }
+      list.append(card);
+      if (balance > 0 && loan.status !== 'rejected') {
+        const option = new Option(loan.name, loan.id);
+        option.dataset.balance = balance;
+        option.dataset.start = loan.date;
+        choices.add(option);
+      }
+    }
+    if ([...choices.options].some(option => option.value === selected)) choices.value = selected;
+    section.querySelector('#payment-card').hidden = !choices.length;
+  }
+
+  for (const form of [create, payment]) {
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = form.querySelector('button');
+      if (button.disabled) return;
+      const fields = form.elements;
+      const amount = parseRubles(fields.amount.value);
+      const date = fields.date.value;
+      const entry = { id: crypto.randomUUID(), amount, date, loanId: null, interest: 0, name: null, status: 'pending' };
+      if (!amount) { feedback.textContent = 'Введите положительную сумму в рублях.'; return; }
+      if (form === payment) {
+        const rawInterest = fields.interest.value.trim();
+        entry.interest = /^0(?:[.,]0{1,2})?$/.test(rawInterest) || !rawInterest ? 0 : parseRubles(rawInterest);
+        const option = choices.selectedOptions[0];
+        if (!option || entry.interest === null || entry.interest > amount || date < option.dataset.start ||
+            amount - entry.interest > Number(option.dataset.balance)) {
+          feedback.textContent = 'Проверьте дату выплаты, проценты и остаток долга.';
+          return;
+        }
+        entry.loanId = option.value;
+      } else {
+        entry.name = fields.title.value.trim();
+        if (!entry.name) { feedback.textContent = 'Введите название кредита.'; return; }
+      }
+      button.disabled = true;
+      try {
+        await saveLoanEntry(entry);
+        form.reset();
+        fields.date.value = today();
+        if (form === create) section.querySelector('#loan-create').open = false;
+        feedback.textContent = form === create ? 'Кредит сохранён на устройстве.' : 'Выплата сохранена на устройстве.';
+        await render();
+        scheduleSync();
+      } catch {
+        feedback.textContent = 'Не удалось сохранить запись. Проверьте историю кредита.';
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+  return render;
+}

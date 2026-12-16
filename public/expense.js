@@ -8,7 +8,15 @@ export const categories = Object.freeze({
   other: 'Другое',
 });
 
+export const incomeCategories = Object.freeze({
+  salary: 'Зарплата', freelance: 'Подработка', investments: 'Инвестиции', other_income: 'Другой доход',
+});
+
 export const subcategories = {
+  salary: { pay: 'Оклад', advance: 'Аванс', bonus: 'Премия' },
+  freelance: { project: 'Проект', consultation: 'Консультация' },
+  investments: { interest: 'Проценты', dividends: 'Дивиденды' },
+  other_income: { gift: 'Подарок', other_source: 'Другой источник' },
   groceries: { supermarket: 'Супермаркет', market: 'Рынок', grocery_delivery: 'Доставка продуктов' },
   dining: { cafe: 'Кафе', restaurant: 'Ресторан', takeaway: 'Доставка еды' },
   transport: { public_transport: 'Общественный транспорт', taxi: 'Такси', fuel: 'Топливо', parking: 'Парковка' },
@@ -35,8 +43,9 @@ function mostFrequent(expenses, field, choices) {
   return ranked[0]?.[0];
 }
 
-export function suggestCategory(expenses) {
-  return mostFrequent(expenses, 'category', categories) ?? 'groceries';
+export function suggestCategory(expenses, kind = 'expense') {
+  const choices = kind === 'income' ? incomeCategories : categories;
+  return mostFrequent(expenses, 'category', choices) ?? Object.keys(choices)[0];
 }
 
 export function suggestSubcategory(expenses, category) {
@@ -60,9 +69,10 @@ export function validExpenseId(id) {
 export function validExpense(expense) {
   if (!expense || typeof expense !== 'object') return false;
   const { id, amount, category, date, time, subcategory, comment } = expense;
+  const choices = expense.kind === 'income' ? incomeCategories : categories;
   if (!validExpenseId(id)) return false;
   if (!Number.isSafeInteger(amount) || amount < 1 || amount > maxKopecks) return false;
-  if (typeof category !== 'string' || !Object.hasOwn(categories, category)) return false;
+  if (typeof category !== 'string' || !Object.hasOwn(choices, category)) return false;
   if (typeof date !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(date)) return false;
   if (time != null && (typeof time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))) return false;
   if (subcategory != null && (typeof subcategory !== 'string' || !Object.hasOwn(subcategories[category], subcategory))) return false;

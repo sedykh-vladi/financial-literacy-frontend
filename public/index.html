@@ -9,21 +9,41 @@
     <link rel="apple-touch-icon" href="/icon-192.png">
     <link rel="stylesheet" href="/app.css">
     <script type="module" src="/app.js"></script>
-    <title>Финансовая грамотность — расходы</title>
+    <title>Финансовая грамотность</title>
   </head>
   <body>
     <header class="topbar">
       <div class="topbar-inner">
         <div class="brand"><img src="/icon-192.png" width="34" height="34" alt="">Финансовая грамотность</div>
-        <nav class="app-nav" aria-label="Разделы приложения">
+        <nav class="app-nav" aria-label="Разделы приложения" hidden>
           <a href="#expenses" aria-current="page">Расходы</a>
+          <a href="#incomes">Доходы</a>
+          <a href="#loans">Кредиты</a>
           <a href="#history">История</a>
+          <a href="#charts">Диаграммы</a>
         </nav>
-        <span class="connection" id="connection" role="status">Проверяем связь</span>
+        <div class="account-controls">
+          <span class="connection" id="connection" role="status">Проверяем связь</span>
+          <button type="button" class="sign-out" id="sign-out" hidden>Выйти</button>
+        </div>
       </div>
     </header>
 
-    <main>
+    <main id="login-screen" hidden>
+      <section class="app-screen" aria-labelledby="login-title">
+        <h1 id="login-title">Вход</h1>
+        <div class="card">
+          <form id="login-form">
+            <label for="owner-password">Пароль владельца</label>
+            <input id="owner-password" name="password" type="password" autocomplete="current-password" minlength="16" maxlength="256" required>
+            <button type="submit">Войти</button>
+          </form>
+          <p class="feedback" id="login-feedback" role="status"></p>
+        </div>
+      </section>
+    </main>
+
+    <main id="app-content" hidden>
       <section class="app-screen" id="expenses-screen" aria-labelledby="new-expense">
         <h1 id="new-expense" tabindex="-1">Новый расход</h1>
         <div class="card">
@@ -39,7 +59,7 @@
             <select id="subcategory" name="subcategory"></select>
             <div class="expense-moment">
               <div>
-                <label for="date">Дата расхода</label>
+                <label for="date">Дата</label>
                 <input id="date" name="date" type="date" required>
               </div>
               <div>
@@ -57,16 +77,106 @@
         </div>
       </section>
 
-      <section class="app-screen" id="history-screen" aria-labelledby="history-title" hidden>
-        <h1 id="history-title" tabindex="-1">История расходов</h1>
+      <section class="app-screen" id="loans-screen" aria-labelledby="loans-title" hidden>
+        <h1 id="loans-title" tabindex="-1">Кредиты</h1>
         <div class="card">
+          <details id="loan-create"><summary>Добавить кредит</summary>
+            <form id="loan-form">
+              <label for="loan-name">Название кредита</label><input id="loan-name" name="title" maxlength="100" required>
+              <label for="loan-amount">Начальный остаток долга, ₽</label><input id="loan-amount" name="amount" inputmode="decimal" required>
+              <label for="loan-date">Дата начального остатка</label><input id="loan-date" name="date" type="date" required>
+              <button>Сохранить кредит</button>
+            </form>
+          </details>
+        </div>
+        <div id="loan-list"></div>
+        <div class="card" id="payment-card" hidden>
+          <h2>Записать выплату</h2>
+          <form id="payment-form">
+            <label for="payment-loan">Кредит</label><select id="payment-loan" name="loanId" required></select>
+            <label for="payment-amount">Сумма выплаты, ₽</label><input id="payment-amount" name="amount" inputmode="decimal" required>
+            <label for="payment-interest">В том числе проценты, ₽</label><input id="payment-interest" name="interest" inputmode="decimal" placeholder="0">
+            <label for="payment-date">Дата выплаты</label><input id="payment-date" name="date" type="date" required>
+            <button>Сохранить выплату</button>
+          </form>
+        </div>
+        <p id="loan-feedback" class="feedback" role="status"></p>
+      </section>
+
+      <section class="app-screen" id="charts-screen" aria-labelledby="charts-title" hidden>
+        <h1 id="charts-title" tabindex="-1">Диаграммы</h1>
+        <div class="charts-grid"></div>
+        <template id="chart-template">
+          <article class="card chart">
+            <h2></h2>
+            <div class="chart-period" role="group" aria-label="Период">
+              <button type="button" data-months="1" aria-pressed="false">Месяц</button>
+              <button type="button" data-months="3" aria-pressed="false">Квартал</button>
+              <button type="button" data-months="12" aria-pressed="false">Год</button>
+              <button type="button" data-months="0" aria-pressed="true">Всё время</button>
+            </div>
+            <div class="period-nav" hidden>
+              <button type="button" aria-label="Предыдущий период">‹</button>
+              <strong aria-live="polite"></strong>
+              <button type="button" aria-label="Следующий период">›</button>
+            </div>
+            <div class="chart-dates">
+              <label>С<input type="date" name="from"></label>
+              <label>По<input type="date" name="to"></label>
+            </div>
+            <label>Категория<select><option value="">Все категории</option></select></label>
+            <label class="chart-switch">Подкатегории<input type="checkbox" role="switch"></label>
+            <p class="chart-empty empty muted" role="status" hidden></p>
+            <div class="chart-ring"><strong aria-live="polite"></strong></div>
+            <ul class="chart-legend"></ul>
+          </article>
+        </template>
+      </section>
+
+      <section class="app-screen" id="history-screen" aria-labelledby="history-title" hidden>
+        <h1 id="history-title" tabindex="-1">История операций</h1>
+        <div class="card">
+          <details class="history-controls">
+            <summary>Фильтры и сортировка</summary>
+            <form id="history-filters">
+              <label>Дата с<input type="date" name="from"></label>
+              <label>Дата по<input type="date" name="to"></label>
+              <label>Сумма от, ₽<input name="minAmount" inputmode="decimal" placeholder="0"></label>
+              <label>Сумма до, ₽<input name="maxAmount" inputmode="decimal" placeholder="Без ограничения"></label>
+              <label>Тип операции<select name="kind"><option value="">Все типы</option><option value="expense">Расходы</option><option value="income">Доходы</option></select></label>
+              <label>Категория<select name="category"><option value="">Все категории</option></select></label>
+              <label>Порядок<select name="order"><option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option><option value="largest">Сначала крупные суммы</option><option value="smallest">Сначала мелкие суммы</option></select></label>
+              <button type="reset" class="cancel-edit">Сбросить фильтры</button>
+            </form>
+          </details>
           <p class="muted" id="sync-status" role="status"></p>
-          <p class="empty muted" id="empty">Загружаем расходы…</p>
-          <ul class="expenses" id="expenses" aria-label="Записанные расходы"></ul>
+          <p class="empty muted" id="empty">Загружаем операции…</p>
+          <div class="history-scroll" hidden>
+            <table aria-label="Записанные операции">
+              <thead><tr><th>Дата</th><th>Время</th><th>Тип</th><th>Категория</th><th>Сумма</th></tr></thead>
+              <tbody id="expenses"></tbody>
+            </table>
+          </div>
+          <dialog id="transaction-card" aria-labelledby="transaction-title">
+            <div class="transaction-header">
+              <h2 id="transaction-title">Карточка операции</h2>
+              <details id="transaction-actions">
+                <summary aria-label="Действия с операцией">⋯</summary>
+                <div class="transaction-menu">
+                  <button type="button" id="edit-transaction">Изменить</button>
+                  <button type="button" id="delete-transaction">Удалить</button>
+                </div>
+              </details>
+            </div>
+            <dl id="transaction-fields"></dl>
+            <div id="transaction-editor" hidden></div>
+            <form method="dialog" id="transaction-back"><button class="cancel-edit" autofocus>Вернуться в историю</button></form>
+          </dialog>
           <p class="feedback" id="history-feedback" role="status"></p>
         </div>
       </section>
       <p class="muted offline-status" id="offline-status" role="status"></p>
+      <p class="muted offline-status" id="demo-status" hidden>Тестовая версия</p>
     </main>
   </body>
 </html>
