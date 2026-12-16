@@ -1,5 +1,6 @@
+import { setupLoans } from './loans.js';
 import { categories, incomeCategories, maxCommentLength, parseRubles, subcategories, suggestCategory, suggestSubcategory, validExpense } from './expense.js';
-import { deleteLocalExpense, listLocalExpenses, listPendingExpenses, saveLocalExpense, updateLocalExpense } from './storage.js';
+import { listLoanEntries, deleteLocalExpense, listLocalExpenses, listPendingExpenses, saveLocalExpense, updateLocalExpense } from './storage.js';
 import { SessionRequiredError, syncExpenses, syncTag } from './sync.js';
 
 const content = document.querySelector('#app-content');
@@ -9,9 +10,9 @@ const loginForm = document.querySelector('#login-form');
 const loginFeedback = document.querySelector('#login-feedback');
 const signOut = document.querySelector('#sign-out');
 const form = document.querySelector('#expense-form');
-const { kind, amount, category, subcategory, date, time, comment } = form.elements;
+const { amount, category, subcategory, date, time, comment } = form.elements;
 const formTitle = document.querySelector('#new-expense');
-const historyTitle = document.querySelector('#history-title');
+const chartsScreen = document.querySelector('#charts-screen');
 const screens = {
   expenses: document.querySelector('#expenses-screen'),
   history: document.querySelector('#history-screen'),
@@ -22,13 +23,21 @@ const cancelEdit = document.querySelector('#cancel-edit');
 const feedback = document.querySelector('#feedback');
 const historyFeedback = document.querySelector('#history-feedback');
 const list = document.querySelector('#expenses');
+const transactionCard = document.querySelector('#transaction-card');
+const editor = document.querySelector('#transaction-editor');
+const editorHome = form.parentElement;
+const cardActions = document.querySelector('#transaction-actions');
+const actionToggle = cardActions.querySelector('summary');
+const backForm = document.querySelector('#transaction-back');
+const editButton = document.querySelector('#edit-transaction');
+const transactionFields = document.querySelector('#transaction-fields');
 const empty = document.querySelector('#empty');
 const syncStatus = document.querySelector('#sync-status');
 const connection = document.querySelector('#connection');
 const offlineStatus = document.querySelector('#offline-status');
 const demoStatus = document.querySelector('#demo-status');
 const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' });
-const dates = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeZone: 'UTC' });
+const dates = new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
 const statusLabels = {
   pending: 'Ожидает отправки',
   synced: 'Синхронизировано',
@@ -47,21 +56,34 @@ let manualSubcategory = false;
 let expenseHistory = [];
 let renderedHistory;
 let editingExpense;
+const renderLoans = setupLoans(scheduleSync);
 let currentScreen;
+let formKind = 'expense';
 const editedMoment = { date: false, time: false };
 
 function showScreen(moveFocus = false) {
-  const screen = location.hash === '#history' ? 'history' : 'expenses';
+  const route = location.hash.slice(1);
+  const screen = ['history', 'incomes', 'loans', 'charts'].includes(route) ? route : 'expenses';
   if (screen === currentScreen) return;
   currentScreen = screen;
-  for (const [name, element] of Object.entries(screens)) element.hidden = name !== screen;
+  if (transactionCard.open && screen !== 'history') transactionCard.close();
+  screens.history.hidden = screen !== 'history';
+  document.querySelector('#loans-screen').hidden = screen !== 'loans';
+  chartsScreen.hidden = screen !== 'charts';
+  screens.expenses.hidden = screen !== 'expenses' && screen !== 'incomes';
+  const nextKind = screen === 'incomes' ? 'income' : 'expense';
+  if (!screens.expenses.hidden && nextKind !== formKind) {
+    formKind = nextKind;
+    resetForm();
+    setFeedback(feedback, '');
+  }
   for (const link of navLinks) {
     if (link.hash === `#${screen}`) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   if (moveFocus) {
     window.scrollTo(0, 0);
-    const heading = screen === 'history' ? historyTitle : formTitle;
+    const heading = content.querySelector('.app-screen:not([hidden]) h1');
     heading.focus({ preventScroll: true });
   }
 }
@@ -70,6 +92,122 @@ function navigateTo(screen) {
   location.hash = screen;
   showScreen(true);
 }
+
+function createChart(kind, title, choices) {
+  const chart = document.querySelector('#chart-template').content.firstElementChild.cloneNode(true);
+  chart.querySelector('h2').textContent = title;
+  chart.setAttribute('aria-label', title);
+  const from = chart.querySelector('[name=from]');
+  const to = chart.querySelector('[name=to]');
+  const choice = chart.querySelector('select');
+  const split = chart.querySelector('[role=switch]');
+  const ring = chart.querySelector('.chart-ring');
+  const legend = chart.querySelector('ul');
+  const message = chart.querySelector('.chart-empty');
+  for (const [key, label] of Object.entries(choices)) choice.add(new Option(label, key));
+
+  const presets = chart.querySelectorAll('[data-months]');
+  const navigation = chart.querySelector('.period-nav');
+  const [previous, next] = navigation.querySelectorAll('button');
+  let months = 0;
+
+  function selectPeriod(size) {
+    months = size;
+    navigation.hidden = !size;
+    for (const button of presets) {
+      button.setAttribute('aria-pressed', String(Number(button.dataset.months) === size));
+    }
+  }
+
+  function showPeriod(year, month) {
+    const start = new Date(Date.UTC(year, month, 1));
+    const end = new Date(Date.UTC(year, month + months, 0));
+    from.value = start.toISOString().slice(0, 10);
+    to.value = end.toISOString().slice(0, 10);
+    const startYear = start.getUTCFullYear();
+    let label = String(startYear);
+    if (months === 1) label = start.toLocaleDateString('ru-RU', { month: 'long', timeZone: 'UTC' }) + ' ' + startYear;
+    if (months === 3) label = (start.getUTCMonth() / 3 + 1) + ' квартал ' + startYear;
+    navigation.querySelector('strong').textContent = label;
+    draw();
+  }
+
+  for (const button of presets) {
+    button.addEventListener('click', () => {
+      selectPeriod(Number(button.dataset.months));
+      if (!months) {
+        from.value = to.value = '';
+        draw();
+        return;
+      }
+      const today = new Date();
+      showPeriod(today.getFullYear(), Math.floor(today.getMonth() / months) * months);
+    });
+  }
+
+  function shiftPeriod(direction) {
+    const start = from.valueAsDate;
+    showPeriod(start.getUTCFullYear(), start.getUTCMonth() + direction * months);
+  }
+  previous.addEventListener('click', () => shiftPeriod(-1));
+  next.addEventListener('click', () => shiftPeriod(1));
+
+  function draw() {
+    const totals = new Map();
+    let total = 0;
+    for (const row of expenseHistory) {
+      if ((row.kind ?? 'expense') !== kind || (from.value && row.date < from.value)
+          || (to.value && row.date > to.value) || (choice.value && row.category !== choice.value)) continue;
+      let label = choices[row.category];
+      if (split.checked) {
+        const detail = subcategories[row.category]?.[row.subcategory] ?? 'Без подкатегории';
+        label = choice.value ? detail : `${label} · ${detail}`;
+      }
+      totals.set(label, (totals.get(label) ?? 0) + row.amount);
+      total += row.amount;
+    }
+    ring.hidden = !total;
+    message.hidden = total > 0;
+    legend.replaceChildren();
+    if (!total) {
+      message.textContent = from.value && to.value && from.value > to.value
+        ? 'Дата начала позже даты окончания.' : 'За выбранный период нет операций.';
+      return;
+    }
+    ring.querySelector('strong').textContent = rubles.format(total / 100);
+    const stops = [];
+    let accumulated = 0;
+    const groups = [...totals].sort((a, b) => b[1] - a[1]);
+    for (const [label, sum] of groups) {
+      const hue = (kind === 'income' ? 155 : 14) + stops.length * 137.5;
+      const color = `hsl(${hue}, 52%, 43%)`;
+      const start = accumulated / total * 100;
+      accumulated += sum;
+      stops.push(`${color} ${start}% ${accumulated / total * 100}%`);
+      const item = document.createElement('li');
+      item.style.setProperty('--slice', color);
+      const share = (sum / total).toLocaleString('ru-RU', { style: 'percent', maximumFractionDigits: 1 });
+      item.append(textElement('span', '', label), textElement('span', 'muted', share),
+        textElement('strong', '', rubles.format(sum / 100)));
+      legend.append(item);
+    }
+    ring.style.background = `conic-gradient(${stops.join(', ')})`;
+  }
+
+  chart.addEventListener('input', event => {
+    if (event.target === from || event.target === to) selectPeriod(from.value || to.value ? null : 0);
+    if (event.target === choice) split.checked = Boolean(choice.value);
+    draw();
+  });
+  chartsScreen.querySelector('.charts-grid').append(chart);
+  draw();
+  return draw;
+}
+
+const charts = [
+  createChart('expense', 'Расходы', categories),
+  createChart('income', 'Доходы', incomeCategories),
+];
 
 window.addEventListener('hashchange', () => showScreen(true));
 showScreen();
@@ -86,6 +224,7 @@ function autofillMoment(keepFocused = false) {
 }
 
 function showSubcategories() {
+  if (subcategory.disabled) return;
   const options = Object.entries(subcategories[category.value]);
   subcategory.replaceChildren(new Option('Без подкатегории', ''), ...options.map(([value, label]) => new Option(label, value)));
   subcategory.value = suggestSubcategory(expenseHistory, category.value);
@@ -93,12 +232,15 @@ function showSubcategories() {
 
 function autofillCategories() {
   if (manualSubcategory) return;
-  if (!manualCategory) category.value = suggestCategory(expenseHistory, kind.value);
+  if (!manualCategory) category.value = suggestCategory(expenseHistory, formKind);
   showSubcategories();
 }
 
 function configureKind() {
-  const income = kind.value === 'income';
+  const income = formKind === 'income';
+  subcategory.disabled = income;
+  subcategory.hidden = income;
+  subcategory.labels[0].hidden = income;
   const choices = income ? incomeCategories : categories;
   category.replaceChildren(...Object.entries(choices).map(([value, label]) => new Option(label, value)));
   formTitle.textContent = income ? 'Новый доход' : 'Новый расход';
@@ -108,10 +250,6 @@ function configureKind() {
   manualSubcategory = false;
   autofillCategories();
 }
-kind.addEventListener('change', () => {
-  configureKind();
-  setFeedback(feedback, '');
-});
 configureKind();
 comment.maxLength = maxCommentLength;
 autofillMoment();
@@ -133,70 +271,118 @@ function textElement(tag, className, value) {
   return element;
 }
 
-function renderExpense(expense) {
-  const item = document.createElement('li');
-  const description = document.createElement('div');
-  description.className = 'expense-description';
+function formatTransaction(expense) {
   const income = expense.kind === 'income';
-  const categoryLabel = (income ? incomeCategories : categories)[expense.category];
-  const subcategoryLabel = subcategories[expense.category]?.[expense.subcategory];
-  const dayLabel = dates.format(new Date(expense.date));
-  const amountLabel = (income ? '+' : '−') + rubles.format(expense.amount / 100);
-  description.append(
-    textElement('strong', 'category-name', subcategoryLabel ? `${categoryLabel} · ${subcategoryLabel}` : categoryLabel),
-    textElement('span', 'muted expense-date', expense.time ? `${dayLabel}, ${expense.time}` : dayLabel),
-  );
-  if (expense.comment) description.append(textElement('p', 'expense-comment', expense.comment));
+  return {
+    type: income ? 'Доход' : 'Расход',
+    categoryLabel: (income ? incomeCategories : categories)[expense.category],
+    subcategoryLabel: subcategories[expense.category]?.[expense.subcategory],
+    dayLabel: dates.format(new Date(expense.date)),
+    amountLabel: (income ? '+' : '−') + rubles.format(expense.amount / 100),
+    amountClass: income ? 'expense-amount credit' : 'expense-amount debit',
+  };
+}
 
-  const menu = document.createElement('details');
-  menu.className = 'expense-menu';
-  menu.dataset.id = expense.id;
-  const toggle = document.createElement('summary');
-  toggle.className = 'expense-menu-toggle';
-  toggle.setAttribute('aria-label', `Действия с операцией «${categoryLabel}» на ${amountLabel}`);
-  const dots = textElement('span', 'expense-menu-icon', '⋯');
-  dots.setAttribute('aria-hidden', 'true');
-  toggle.append(dots);
-
-  const actions = document.createElement('div');
-  actions.className = 'expense-actions';
-  for (const [action, label] of [['edit', 'Изменить'], ['delete', 'Удалить']]) {
-    const button = textElement('button', 'expense-action', label);
-    button.type = 'button';
-    button.dataset.action = action;
-    actions.append(button);
+function renderTransactionCard(expense) {
+  const view = formatTransaction(expense);
+  const fields = [
+    ['Тип операции', view.type], ['Сумма', view.amountLabel, view.amountClass],
+    ['Дата', view.dayLabel], ['Время', expense.time || 'Не указано'],
+    ['Категория', view.categoryLabel],
+  ];
+  if (expense.kind !== 'income' || view.subcategoryLabel) {
+    fields.push(['Подкатегория', view.subcategoryLabel || 'Не указана']);
   }
-  menu.append(toggle, actions);
+  fields.push(['Комментарий', expense.comment || 'Без комментария'], ['Синхронизация', statusLabels[expense.status]]);
+  transactionFields.replaceChildren(...fields.flatMap(([label, value, className = '']) =>
+    [textElement('dt', '', label), textElement('dd', className, value)]));
+}
 
-  const values = document.createElement('div');
+function renderExpense(expense) {
+  const item = document.createElement('tr');
+  const description = document.createElement('td');
+  description.className = 'expense-description';
+  const { type, categoryLabel, subcategoryLabel, dayLabel, amountLabel, amountClass } = formatTransaction(expense);
+  item.dataset.id = expense.id;
+  const open = textElement('button', 'transaction-link', subcategoryLabel ? `${categoryLabel} · ${subcategoryLabel}` : categoryLabel);
+  open.type = 'button';
+  open.setAttribute('aria-haspopup', 'dialog');
+  open.setAttribute('aria-label', `Открыть операцию «${categoryLabel}» на ${amountLabel}`);
+  description.append(open);
+
+  const values = document.createElement('td');
   values.append(
-    textElement('strong', 'expense-amount', amountLabel),
+    textElement('strong', amountClass, amountLabel),
     textElement('span', `expense-status ${expense.status}`, statusLabels[expense.status]),
   );
-  const details = document.createElement('div');
-  details.className = 'expense-details';
-  details.append(values, menu);
-  item.append(description, details);
+  item.append(textElement('td', 'history-date', dayLabel),
+    textElement('td', 'history-time', expense.time || '—'),
+    textElement('td', '', type), description, values);
   return item;
 }
 
-function renderHistory() {
-  const openMenu = list.querySelector('.expense-menu[open]');
-  const focused = document.activeElement;
-  list.replaceChildren(...expenseHistory.map(renderExpense));
-  if (!openMenu) return;
+const filters = document.querySelector('#history-filters');
+const fields = filters.elements;
 
-  const menu = list.querySelector(`.expense-menu[data-id="${CSS.escape(openMenu.dataset.id)}"]`);
-  if (!menu) return;
-  menu.open = true;
-  if (openMenu.contains(focused)) {
-    const control = focused.dataset.action ? `[data-action="${focused.dataset.action}"]` : 'summary';
-    menu.querySelector(control).focus({ preventScroll: true });
+function refreshCategoryFilter() {
+  const previous = fields.category.value;
+  const options = fields.kind.value === 'income' ? incomeCategories
+    : fields.kind.value === 'expense' ? categories : { ...categories, ...incomeCategories };
+  fields.category.replaceChildren(new Option('Все категории', ''),
+    ...Object.entries(options).map(([id, label]) => new Option(label, id)));
+  if (Object.hasOwn(options, previous)) fields.category.value = previous;
+}
+
+function amountBound(value, fallback) {
+  const input = value.trim();
+  if (!input) return fallback;
+  if (/^0+(?:[.,]0{1,2})?$/.test(input)) return 0;
+  return parseRubles(input);
+}
+
+refreshCategoryFilter();
+filters.addEventListener('input', event => {
+  if (event.target === fields.kind) refreshCategoryFilter();
+  renderHistory();
+});
+filters.addEventListener('submit', event => event.preventDefault());
+filters.addEventListener('reset', event => {
+  event.preventDefault();
+  for (const field of filters.querySelectorAll('input, select')) {
+    if (field.tagName === 'SELECT') field.selectedIndex = 0;
+    else field.value = '';
   }
+  refreshCategoryFilter();
+  renderHistory();
+});
+
+function renderHistory() {
+  const from = fields.from.value;
+  const to = fields.to.value;
+  const min = amountBound(fields.minAmount.value, 0);
+  const max = amountBound(fields.maxAmount.value, Infinity);
+  let error = '';
+  if (from && to && from > to) error = 'Начало периода должно быть раньше окончания или совпадать с ним.';
+  else if (min === null || max === null) error = 'Введите сумму в рублях с точностью до копеек.';
+  else if (min > max) error = 'Минимальная сумма превышает максимальную.';
+  const rows = error ? [] : expenseHistory.filter(row =>
+    (!from || row.date >= from) && (!to || row.date <= to) && row.amount >= min && row.amount <= max
+    && (!fields.kind.value || (row.kind ?? 'expense') === fields.kind.value)
+    && (!fields.category.value || row.category === fields.category.value));
+  // expenseHistory already uses newest date and time first.
+  if (fields.order.value === 'oldest') rows.reverse();
+  if (fields.order.value === 'largest') rows.sort((a, b) => b.amount - a.amount);
+  if (fields.order.value === 'smallest') rows.sort((a, b) => a.amount - b.amount);
+  list.replaceChildren(...rows.map(renderExpense));
+  list.closest('.history-scroll').hidden = !rows.length;
+  empty.hidden = rows.length > 0;
+  empty.textContent = error || (expenseHistory.length ? 'По выбранным фильтрам операций нет.' : 'Здесь появятся записанные операции.');
+
 }
 
 async function showExpenses() {
   if (!accessGranted) return;
+  await renderLoans();
   const expenses = await listLocalExpenses();
   if (!accessGranted) return;
   expenseHistory = expenses.filter((expense) => !expense.deleted);
@@ -205,10 +391,14 @@ async function showExpenses() {
   const historyView = JSON.stringify(expenseHistory);
   if (historyView !== renderedHistory) {
     renderHistory();
+    for (const draw of charts) draw();
     renderedHistory = historyView;
+    if (transactionCard.open) {
+      const current = expenseHistory.find(row => row.id === transactionCard.dataset.id);
+      if (current) renderTransactionCard(current);
+      else transactionCard.close();
+    }
   }
-  empty.hidden = expenseHistory.length > 0;
-  empty.textContent = 'Здесь появятся записанные операции.';
 
   const pending = expenses.filter((expense) => expense.status === 'pending').length;
   const failedDeletion = expenses.some((expense) => expense.deleted && expense.status === 'rejected');
@@ -256,7 +446,7 @@ async function requestSync() {
 
 async function registerBackgroundSync() {
   const registration = await navigator.serviceWorker?.getRegistration();
-  if (registration?.active && registration.sync && (await listPendingExpenses()).length > 0) {
+  if (registration?.active && registration.sync && ((await listPendingExpenses()).length || (await listLoanEntries()).some(row => row.status === 'pending'))) {
     await registration.sync.register(syncTag);
   }
 }
@@ -278,6 +468,7 @@ function setFeedback(element, message, error = false) {
 }
 
 function lockAccess(message = '') {
+  if (transactionCard.open) transactionCard.close();
   accessGranted = false;
   expiresOnDevice = 0;
   localStorage.removeItem(offlineAccessKey);
@@ -385,11 +576,17 @@ window.addEventListener('storage', (event) => {
 });
 
 function resetForm() {
+  if (editor.contains(form)) {
+    editorHome.prepend(form, feedback);
+    editor.hidden = true;
+    transactionFields.hidden = false;
+    cardActions.hidden = false;
+    backForm.hidden = false;
+    document.querySelector('#transaction-title').textContent = 'Карточка операции';
+    if (transactionCard.open) actionToggle.focus();
+  }
   editingExpense = undefined;
-  const previousKind = kind.value;
   form.reset();
-  kind.value = previousKind;
-  kind.disabled = false;
   configureKind();
   cancelEdit.hidden = true;
   time.required = true;
@@ -401,12 +598,31 @@ function resetForm() {
   autofillCategories();
 }
 
-function editExpense(expense) {
+transactionCard.addEventListener('click', event => {
+  if (!cardActions.contains(event.target)) cardActions.open = false;
+});
+
+transactionCard.addEventListener('cancel', event => {
+  if (cardActions.open) {
+    event.preventDefault();
+    cardActions.open = false;
+    actionToggle.focus();
+  }
+});
+
+editButton.addEventListener('click', () => {
+  const expense = expenseHistory.find(record => record.id === transactionCard.dataset.id);
+  if (!expense || !accessGranted || save.disabled) return;
+  editor.append(form, feedback);
+  editor.hidden = false;
+  transactionFields.hidden = true;
+  cardActions.open = false;
+  cardActions.hidden = true;
+  backForm.hidden = true;
   editingExpense = expense;
-  kind.value = expense.kind ?? 'expense';
-  kind.disabled = true;
+  formKind = expense.kind ?? 'expense';
   configureKind();
-  formTitle.textContent = kind.value === 'income' ? 'Редактировать доход' : 'Редактировать расход';
+  formTitle.textContent = formKind === 'income' ? 'Редактировать доход' : 'Редактировать расход';
   save.textContent = 'Сохранить изменения';
   cancelEdit.hidden = false;
   amount.value = (expense.amount / 100).toFixed(2).replace('.', ',');
@@ -420,9 +636,13 @@ function editExpense(expense) {
   editedMoment.date = true;
   editedMoment.time = true;
   setFeedback(feedback, '');
-  navigateTo('expenses');
+  document.querySelector('#transaction-title').textContent = formTitle.textContent;
   amount.focus();
-}
+});
+
+transactionCard.addEventListener('close', () => {
+  if (editor.contains(form)) resetForm();
+});
 
 function scheduleSync() {
   void registerBackgroundSync().catch(() => {});
@@ -432,7 +652,6 @@ function scheduleSync() {
 cancelEdit.addEventListener('click', () => {
   resetForm();
   setFeedback(feedback, '');
-  navigateTo('history');
 });
 
 form.addEventListener('submit', async (event) => {
@@ -441,15 +660,18 @@ form.addEventListener('submit', async (event) => {
   autofillMoment();
   const editing = editingExpense;
   const expense = {
-    kind: kind.value,
+    kind: formKind,
     id: editing?.id ?? crypto.randomUUID(),
     amount: parseRubles(amount.value),
     category: category.value,
-    subcategory: subcategory.value || null,
+    subcategory: formKind === 'expense' ? subcategory.value || null : null,
     date: date.value,
     time: time.value || null,
     comment: comment.value.trim() || null,
   };
+  if (editing?.kind === 'income' && editing.category === expense.category) {
+    expense.subcategory = editing.subcategory ?? null;
+  }
   if (!validExpense(expense)) {
     const message = expense.amount === null
       ? 'Введите сумму больше нуля с точностью до двух знаков после запятой.'
@@ -489,43 +711,29 @@ form.addEventListener('submit', async (event) => {
   }
 });
 
-function closeExpenseMenu(menu) {
-  menu.open = false;
-  menu.querySelector('summary').focus();
-}
-
-document.addEventListener('click', (event) => {
-  const activeMenu = event.target.closest('.expense-menu');
-  for (const menu of list.querySelectorAll('.expense-menu[open]')) {
-    if (menu !== activeMenu) menu.open = false;
-  }
+list.addEventListener('click', event => {
+  const row = event.target.closest('tr');
+  const expense = expenseHistory.find(record => record.id === row?.dataset.id);
+  if (!accessGranted || !expense) return;
+  renderTransactionCard(expense);
+  transactionCard.dataset.id = expense.id;
+  cardActions.open = false;
+  transactionCard.showModal();
 });
 
-list.addEventListener('keydown', (event) => {
-  const menu = event.target.closest('.expense-menu[open]');
-  if (event.key === 'Escape' && menu) {
-    event.preventDefault();
-    closeExpenseMenu(menu);
-  }
-});
-
-list.addEventListener('click', async (event) => {
-  const button = event.target.closest('button[data-action]');
-  if (!button || save.disabled) return;
-  const menu = button.closest('.expense-menu');
-  const expense = expenseHistory.find((record) => record.id === menu.dataset.id);
-  if (!expense) return;
-  closeExpenseMenu(menu);
-  if (button.dataset.action === 'edit') {
-    editExpense(expense);
-    return;
-  }
+document.querySelector('#delete-transaction').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  const expense = expenseHistory.find(record => record.id === transactionCard.dataset.id);
+  if (!accessGranted || !expense || button.disabled) return;
+  cardActions.open = false;
+  actionToggle.focus();
   if (!window.confirm(expense.kind === 'income' ? 'Удалить этот доход?' : 'Удалить этот расход?')) return;
 
   button.disabled = true;
   try {
     if (!(await deleteLocalExpense(expense.id, expense.revision))) {
       await showExpenses().catch(reportReadError);
+      transactionCard.close();
       setFeedback(historyFeedback, 'Операция уже изменена. Проверьте актуальную запись в истории.', true);
       return;
     }
@@ -537,6 +745,7 @@ list.addEventListener('click', async (event) => {
     setFeedback(historyFeedback, 'Операция удалена на устройстве.');
     scheduleSync();
   } catch {
+    transactionCard.close();
     setFeedback(historyFeedback, 'Не удалось удалить операцию на устройстве. Повторите попытку.', true);
   } finally {
     button.disabled = false;

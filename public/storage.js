@@ -5,8 +5,9 @@ function openDatabase() {
 
   database = new Promise((resolve, reject) => {
     // Older tabs cannot send new records using the old payload after this upgrade.
-    const request = indexedDB.open('finance-expenses', 4);
+    const request = indexedDB.open('finance-expenses', 5);
     request.onupgradeneeded = ({ oldVersion }) => {
+      if (oldVersion < 5) request.result.createObjectStore('loans', { keyPath: 'id' });
       if (oldVersion === 0) {
         const store = request.result.createObjectStore('expenses', { keyPath: 'id' });
         store.createIndex('status', 'status');
@@ -38,11 +39,11 @@ function openDatabase() {
   return database;
 }
 
-async function useStore(mode, operation) {
+async function useStore(mode, operation, storeName = 'expenses') {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction('expenses', mode);
-    const request = operation(transaction.objectStore('expenses'));
+    const transaction = db.transaction(storeName, mode);
+    const request = operation(transaction.objectStore(storeName));
     transaction.oncomplete = () => resolve(request.result);
     transaction.onabort = () => reject(transaction.error ?? new Error('Storage transaction aborted'));
   });
@@ -82,8 +83,8 @@ export function updateLocalExpense(expense, revision) {
 }
 
 export function deleteLocalExpense(id, revision) {
-  return changeAtRevision(id, revision, (store) => {
-    store.put({ id, kind: current.kind ?? 'expense', revision: revision + 1, deleted: true, status: 'pending' });
+  return changeAtRevision(id, revision, (store, current) => {
+    store.put({ ...current, kind: current.kind ?? 'expense', revision: revision + 1, deleted: true, status: 'pending' });
   });
 }
 
@@ -109,4 +110,19 @@ export function mergeServerExpenses(records) {
     };
     return request;
   });
+}
+
+export function listLoanEntries() {
+  return useStore('readonly', store => store.getAll(), 'loans');
+}
+
+export function saveLoanEntry(entry) {
+  return useStore('readwrite', store => store.put(entry), 'loans');
+}
+
+export function mergeLoanEntries(entries) {
+  return useStore('readwrite', store => {
+    for (const entry of entries) store.put({ ...entry, status: 'synced' });
+    return store.count();
+  }, 'loans');
 }
