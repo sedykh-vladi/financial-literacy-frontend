@@ -14,6 +14,20 @@ export function setupLoans(scheduleSync) {
   const list = section.querySelector('#loan-list');
   const feedback = section.querySelector('#loan-feedback');
   let previousView;
+  const createPanel = section.querySelector('#loan-create');
+  const updateDebt = () => {
+    const balance = Number(choices.selectedOptions[0]?.dataset.balance);
+    section.querySelector('#debt').textContent = balance ? 'Остаток ' + money(balance) : '';
+  };
+  choices.onchange = () => {
+    payment.elements.amount.value = payment.elements.interest.value = '';
+    updateDebt();
+  };
+  section.querySelector('#repay').onclick = () => {
+    const balance = Number(choices.selectedOptions[0]?.dataset.balance);
+    const interest = parseRubles(payment.elements.interest.value) || 0;
+    payment.elements.amount.value = ((balance + interest)/100).toFixed(2).replace('.',',');
+  };
 
   function today() {
     const now = new Date();
@@ -30,7 +44,9 @@ export function setupLoans(scheduleSync) {
     const loans = entries.filter(row => !row.loanId);
     choices.replaceChildren();
     list.replaceChildren();
-    if (!loans.length) list.textContent = 'Пока нет кредитов.';
+    let index = 1;
+    while (loans.some(l => l.name === 'Кредит ' + index)) index++;
+    create.elements.title.placeholder = 'Кредит ' + index;
     for (const loan of loans) {
       const payments = entries.filter(row => row.loanId === loan.id).sort((a,b) => b.date.localeCompare(a.date));
       const balance = payments.reduce((sum, row) => row.status === 'rejected' ? sum : sum - row.amount + row.interest, loan.amount);
@@ -57,7 +73,11 @@ export function setupLoans(scheduleSync) {
       }
     }
     if ([...choices.options].some(option => option.value === selected)) choices.value = selected;
-    section.querySelector('#payment-card').hidden = !choices.length;
+    const card = section.querySelector('#payment-card');
+    if (!choices.length) createPanel.open = true;
+    else if (card.hidden && !create.elements.amount.value && !create.elements.title.value) createPanel.open = false;
+    card.hidden = !choices.length;
+    updateDebt();
   }
 
   for (const form of [create, payment]) {
@@ -81,8 +101,7 @@ export function setupLoans(scheduleSync) {
         }
         entry.loanId = option.value;
       } else {
-        entry.name = fields.title.value.trim();
-        if (!entry.name) { feedback.textContent = 'Введите название кредита.'; return; }
+        entry.name = fields.title.value.trim() || fields.title.placeholder;
       }
       button.disabled = true;
       try {
@@ -92,6 +111,10 @@ export function setupLoans(scheduleSync) {
         if (form === create) section.querySelector('#loan-create').open = false;
         feedback.textContent = form === create ? 'Кредит сохранён на устройстве.' : 'Выплата сохранена на устройстве.';
         await render();
+        if (form === create) {
+          choices.value = entry.id;
+          choices.onchange();
+        } else payment.querySelector('details').open = false;
         scheduleSync();
       } catch {
         feedback.textContent = 'Не удалось сохранить запись. Проверьте историю кредита.';

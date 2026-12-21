@@ -1,11 +1,29 @@
-import { listLoanEntries, mergeLoanEntries, saveLoanEntry, listPendingExpenses, mergeServerExpenses, updateStatus } from './storage.js';
+import { listPlanning, mergePlanning, listLoanEntries, mergeLoanEntries, saveLoanEntry, listPendingExpenses, mergeServerExpenses, updateStatus } from './storage.js';
 
 export const syncTag = 'sync-expenses';
 
 export class SessionRequiredError extends Error {}
 
 export async function syncExpenses() {
-  for (const expense of await listPendingExpenses()) {
+  const pendingTransactions = await listPendingExpenses();
+  // IndexedDB returns keys in order, so categories precede subcategories and plans.
+  for (const { status, ...row } of await listPlanning()) {
+    if (status !== 'pending') continue;
+    const result = await fetch('/api/planning', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(row), signal: AbortSignal.timeout(10000),
+    });
+    if (result.status === 401) throw new SessionRequiredError();
+    if ([400, 409].includes(result.status)) await mergePlanning([row], 'rejected');
+    else if (!result.ok || (await result.json()).id !== row.id) throw new Error('Planning sync failed');
+    else await mergePlanning([row]);
+  }
+  const planning = await fetch('/api/planning', { signal: AbortSignal.timeout(10000) });
+  if (planning.status === 401) throw new SessionRequiredError();
+  if (!planning.ok) throw new Error('Planning unavailable');
+  await mergePlanning(await planning.json());
+
+  for (const expense of pendingTransactions) {
     const { id, revision, deleted, amount, category, date, time, subcategory, comment } = expense;
     const mutation = { id, revision, amount, category, date, time, subcategory, comment };
     if (deleted) {
@@ -51,7 +69,7 @@ export async function syncExpenses() {
     else if (!response.ok || (await response.json()).id !== entry.id) throw new Error('Loan sync failed');
     else await saveLoanEntry({ ...entry, status: 'synced' });
   }
-  const response = await fetch('/api/loan-entries', { signal: AbortSignal.timeout(10000) });
+  const response = await fetch('/api/loan-changes', { signal: AbortSignal.timeout(10000) });
   if (response.status === 401) throw new SessionRequiredError();
   if (!response.ok) throw new Error('Loan history unavailable');
   await mergeLoanEntries(await response.json());

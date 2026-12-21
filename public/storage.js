@@ -5,8 +5,9 @@ function openDatabase() {
 
   database = new Promise((resolve, reject) => {
     // Older tabs cannot send new records using the old payload after this upgrade.
-    const request = indexedDB.open('finance-expenses', 5);
+    const request = indexedDB.open('finance-expenses', 6);
     request.onupgradeneeded = ({ oldVersion }) => {
+      if (oldVersion < 6) request.result.createObjectStore('planning', { keyPath: 'id' });
       if (oldVersion < 5) request.result.createObjectStore('loans', { keyPath: 'id' });
       if (oldVersion === 0) {
         const store = request.result.createObjectStore('expenses', { keyPath: 'id' });
@@ -112,8 +113,9 @@ export function mergeServerExpenses(records) {
   });
 }
 
-export function listLoanEntries() {
-  return useStore('readonly', store => store.getAll(), 'loans');
+export async function listLoanEntries() {
+  const rows = await useStore('readonly', store => store.getAll(), 'loans');
+  return rows.filter(row => !row.isDeleted);
 }
 
 export function saveLoanEntry(entry) {
@@ -125,4 +127,32 @@ export function mergeLoanEntries(entries) {
     for (const entry of entries) store.put({ ...entry, status: 'synced' });
     return store.count();
   }, 'loans');
+}
+
+export function listPlanning() {
+  return useStore('readonly', store => store.getAll(), 'planning');
+}
+
+export function savePlanning(row) {
+  return useStore('readwrite', store => {
+    const request = store.get(row.id);
+    request.onsuccess = () => store.put({ ...row, isDeleted: row.isDeleted ?? false,
+      revision: (request.result?.revision ?? 0) + 1, status: 'pending' });
+    return request;
+  }, 'planning');
+}
+
+export function mergePlanning(records, status = 'synced') {
+  return useStore('readwrite', store => {
+    for (const row of records) {
+      const request = store.get(row.id);
+      request.onsuccess = () => {
+        const previous = request.result;
+        if (previous && (previous.revision > row.revision ||
+            (previous.status === 'pending' && previous.revision !== row.revision))) return;
+        store.put({ ...row, status });
+      };
+    }
+    return store.count();
+  }, 'planning');
 }

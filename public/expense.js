@@ -1,4 +1,4 @@
-export const categories = Object.freeze({
+export const categories = {
   groceries: 'Продукты',
   dining: 'Кафе и рестораны',
   transport: 'Транспорт',
@@ -6,11 +6,11 @@ export const categories = Object.freeze({
   health: 'Здоровье',
   leisure: 'Досуг',
   other: 'Другое',
-});
+};
 
-export const incomeCategories = Object.freeze({
+export const incomeCategories = {
   salary: 'Зарплата', freelance: 'Подработка', investments: 'Инвестиции', other_income: 'Другой доход',
-});
+};
 
 export const subcategories = {
   salary: { pay: 'Оклад', advance: 'Аванс', bonus: 'Премия' },
@@ -51,7 +51,7 @@ export function suggestCategory(expenses, kind = 'expense') {
 export function suggestSubcategory(expenses, category) {
   const choices = subcategories[category];
   const categoryExpenses = expenses.filter((expense) => expense.category === category);
-  return mostFrequent(categoryExpenses, 'subcategory', choices) ?? Object.keys(choices)[0];
+  return mostFrequent(categoryExpenses, 'subcategory', choices) ?? Object.keys(choices)[0] ?? '';
 }
 
 export function parseRubles(input) {
