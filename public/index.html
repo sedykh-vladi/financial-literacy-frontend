@@ -3,70 +3,303 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#f6f7f2">
+    <meta name="theme-color" content="#f4f6fb">
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/icon-192.png">
     <link rel="apple-touch-icon" href="/icon-192.png">
     <link rel="stylesheet" href="/app.css">
     <script type="module" src="/app.js"></script>
-    <title>Финансовая грамотность — расходы</title>
+    <title>Финансовая грамотность</title>
   </head>
   <body>
     <header class="topbar">
       <div class="topbar-inner">
-        <div class="brand"><img src="/icon-192.png" width="34" height="34" alt="">Финансовая грамотность</div>
-        <nav class="app-nav" aria-label="Разделы приложения">
-          <a href="#expenses" aria-current="page">Расходы</a>
-          <a href="#history">История</a>
+        <a class="brand" href="#expenses"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#3454ec"/><path d="M8 25l7-15h5l-7 15zm8 0 7-15h5l-7 15z" fill="#fff"/><circle cx="26" cy="23" r="2.5" fill="#b4f4ce"/></svg>Мои финансы</a>
+        <nav class="app-nav" aria-label="Разделы приложения" hidden>
+          <a href="#expenses" data-icon="new">Запись</a>
+          <a href="#history" data-icon="history">История</a>
+          <a href="#plan" data-icon="plan">План</a>
+          <a href="#charts" data-icon="chart">Аналитика</a>
         </nav>
-        <span class="connection" id="connection" role="status">Проверяем связь</span>
+        <div class="account-controls">
+          <span class="connection" id="connection" role="status">Проверяем связь</span>
+          <a href="#settings" id="profile-link" hidden aria-label="Профиль и настройки"><span id="avatar" data-icon="person"></span><span id="profile-name"></span></a>
+        </div>
       </div>
     </header>
 
-    <main>
-      <section class="app-screen" id="expenses-screen" aria-labelledby="new-expense">
-        <h1 id="new-expense" tabindex="-1">Новый расход</h1>
+    <main id="login-screen" hidden>
+      <section class="app-screen" aria-labelledby="login-title">
+        <h1 id="login-title">Вход</h1>
         <div class="card">
-          <form id="expense-form">
-            <label for="amount">Сумма</label>
-            <div class="amount-field">
-              <input id="amount" name="amount" type="text" inputmode="decimal" placeholder="0,00" maxlength="13" autocomplete="off" required>
-              <span aria-label="Рубли">₽</span>
-            </div>
-            <label for="category">Категория</label>
-            <select id="category" name="category" required></select>
-            <label for="subcategory">Подкатегория</label>
-            <select id="subcategory" name="subcategory"></select>
-            <div class="expense-moment">
-              <div>
-                <label for="date">Дата расхода</label>
-                <input id="date" name="date" type="date" required>
-              </div>
-              <div>
-                <label for="time">Время</label>
-                <input id="time" name="time" type="time" required>
-              </div>
-            </div>
-            <label for="comment">Комментарий <span class="optional">необязательно</span></label>
-            <textarea id="comment" name="comment" rows="2" placeholder="Например, хлеб и молоко"></textarea>
-            <button type="submit" id="save" disabled>Записать расход</button>
-            <button type="button" class="cancel-edit" id="cancel-edit" hidden>Отменить редактирование</button>
+          <form id="login-form">
+            <label for="owner-password">Пароль владельца</label>
+            <input id="owner-password" name="password" type="password" autocomplete="current-password" minlength="16" maxlength="256" required>
+            <button type="submit">Войти</button>
           </form>
-          <p class="feedback" id="feedback" role="status"></p>
-          <noscript>Для записи расходов включите JavaScript.</noscript>
+          <p class="feedback" id="login-feedback" role="status"></p>
         </div>
+      </section>
+    </main>
+
+    <main id="app-content" hidden>
+      <div id="entry-layout" hidden>
+        <h1 tabindex="-1">Новая операция</h1>
+        <div class="entry-main">
+          <div class="entry-panel card">
+            <nav class="kinds" aria-label="Тип операции">
+              <a href="#expenses" data-icon="out">Расход</a>
+              <a href="#incomes" data-icon="in">Доход</a>
+              <a href="#loans" data-icon="loan">Кредит</a>
+              <a href="#investments" data-icon="invest">Инвестиции</a>
+            </nav>
+            <section class="app-screen" id="expenses-screen" aria-labelledby="new-expense">
+              <h1 id="new-expense">Новый расход</h1>
+              <div class="card">
+                <form id="expense-form">
+                  <label class="amount-field" for="amount">
+                    <span class="amount-label">Сумма</span>
+                    <input id="amount" name="amount" type="text" inputmode="decimal" placeholder="0" enterkeyhint="done" maxlength="13" autocomplete="off" required>
+                    <span class="currency">₽</span>
+                  </label>
+                  <div class="category-title">
+                    <label for="category">Категория</label>
+                    <div class="all-categories">Все категории <span>⌄</span><select id="category" name="category" required></select></div>
+                  </div>
+                  <div id="shortcuts" role="group" aria-label="Частые категории"></div>
+                  <p class="limit-preview" id="limit-preview" role="status" hidden></p>
+                  <label class="field-row" for="subcategory" data-icon="tag">Подкатегория<select id="subcategory" name="subcategory"></select></label>
+                  <details id="moment">
+                    <summary class="field-row" data-icon="plan">Дата и время <span id="when"></span></summary>
+                    <div class="expense-moment">
+                    <div>
+                      <label for="date">Дата</label>
+                      <input id="date" name="date" type="date" required>
+                    </div>
+                    <div>
+                      <label for="time">Время</label>
+                      <input id="time" name="time" type="time" required>
+                    </div>
+                  </div>
+                  </details>
+                  <label class="field-row" data-icon="note"><textarea id="comment" aria-label="Комментарий" name="comment" rows="1" placeholder="Комментарий"></textarea></label>
+                  <button type="submit" id="save" disabled>Записать расход</button>
+                  <button type="button" class="cancel-edit" id="cancel-edit" hidden>Отменить редактирование</button>
+                </form>
+                <p class="feedback" id="feedback" role="status"></p>
+                <noscript>Для записи расходов включите JavaScript.</noscript>
+              </div>
+            </section>
+
+            <section class="app-screen workspace" id="investments-screen" hidden>
+              <h1 tabindex="-1">Инвестиции</h1>
+              <form id="investment">
+                <div class="direction">
+                  <label><input type="radio" name="direction" value="deposit" checked>Пополнение</label>
+                  <label><input type="radio" name="direction" value="withdraw">Вывод</label>
+                </div>
+                <label>Сумма, ₽<input name="amount" inputmode="decimal" placeholder="0" required></label>
+                <label>Счёт или актив<input name="label" maxlength="100" list="accounts" placeholder="Брокерский счёт"></label>
+                <datalist id="accounts"></datalist>
+                <label>Дата<input type="date" name="date" required></label>
+                <button>Записать пополнение</button>
+                <p class="feedback" role="status"></p>
+              </form>
+              <div id="invest-total"></div>
+              <p class="muted">Дивиденды и проценты записывайте в доходы. Пополнение и вывод меняют доступные деньги, но не доходы и расходы.</p>
+              <div class="card" id="movements"></div>
+            </section>
+
+            <section class="app-screen" id="loans-screen" aria-labelledby="loans-title" hidden>
+              <h1 id="loans-title" tabindex="-1">Кредиты</h1>
+              <div id="payment-card" hidden>
+                <form id="payment-form">
+                  <label for="payment-loan">Кредит</label><select id="payment-loan" name="loanId" required></select>
+                  <div class="pay-line"><span id="debt"></span><button type="button" class="cancel-edit" id="repay">Вся сумма</button></div>
+                  <label for="payment-amount">Сумма выплаты, ₽</label><input id="payment-amount" name="amount" inputmode="decimal" placeholder="0" required>
+                  <details class="more-fields">
+                    <summary>Проценты и дата выплаты</summary>
+                    <label for="payment-interest">В том числе проценты, ₽</label><input id="payment-interest" name="interest" inputmode="decimal" placeholder="0">
+                    <label for="payment-date">Дата выплаты</label><input id="payment-date" name="date" type="date" required>
+                  </details>
+                  <button type="submit">Записать выплату</button>
+                </form>
+              </div>
+              <details id="loan-create" open><summary>Новый кредит</summary>
+                <form id="loan-form">
+                  <label for="loan-amount">Остаток долга, ₽</label><input id="loan-amount" name="amount" inputmode="decimal" placeholder="0" required>
+                  <label for="loan-name">Название</label><input id="loan-name" name="title" maxlength="100">
+                  <label for="loan-date">Дата начального остатка</label><input id="loan-date" name="date" type="date" required>
+                  <button>Записать кредит</button>
+                </form>
+              </details>
+              <p id="loan-feedback" class="feedback" role="status"></p>
+              <div id="loan-list"></div>
+            </section>
+
+          </div>
+        </div>
+        <aside class="entry-side">
+          <section class="overview">
+            <svg id="contour" viewBox="0 0 420 240" preserveAspectRatio="none" aria-hidden="true"></svg>
+            <div class="overview-head">
+              <strong id="overview-period"></strong>
+              <div><button type="button" id="month-prev" aria-label="Предыдущий месяц">‹</button><button type="button" id="month-next" aria-label="Следующий месяц">›</button></div>
+            </div>
+            <a href="#plan" class="overview-link">Остаток за месяц <span>↗</span><strong id="overview-net"></strong></a>
+            <div class="overview-details">
+              <div><span data-icon="in">Доходы</span><b id="overview-income"></b></div>
+              <div><span data-icon="out">Расходы</span><b id="overview-expenses"></b></div>
+            </div>
+            <small id="overview-note"></small>
+          </section>
+          <section class="card recent-card">
+            <div class="recent-title"><h2>Последние операции</h2><a href="#history">Все ↗</a></div>
+            <div id="recent"></div>
+          </section>
+        </aside>
+      </div>
+      <section class="app-screen workspace" id="settings-screen" hidden>
+        <h1 tabindex="-1">Профиль</h1>
+        <form class="card" id="profile">
+          <label>Имя<input name="label" maxlength="40" autocomplete="given-name" placeholder="Введите имя" required></label>
+          <button>Сохранить имя</button>
+          <p class="feedback" role="status"></p>
+        </form>
+        <h2>Настройки</h2>
+        <a href="#categories" class="card settings-row">Категории и подкатегории <span>›</span></a>
+        <p class="muted shortcuts-help">Быстрая запись с клавиатуры — Alt + 1 для расхода, 2 для дохода, 3 для кредита, 4 для инвестиций.</p>
+        <p class="muted" id="offline-status" role="status"></p>
+        <button type="button" class="sign-out" id="sign-out" hidden>Выйти</button>
+      </section>
+      <section class="app-screen workspace" id="categories-screen" hidden>
+        <a href="#settings">‹ Профиль и настройки</a>
+        <h1 tabindex="-1">Категории</h1>
+        <form class="card" id="catalog">
+          <label>Раздел<select name="scope"><option value="expense">Расходы</option><option value="income">Доходы</option><option value="sub">Подкатегории расходов</option></select></label>
+          <label>Основная категория<select name="parent"></select></label>
+          <label>Что изменить<select name="key"></select></label>
+          <label>Название<input name="label" maxlength="100" required></label>
+          <button>Сохранить</button>
+          <p class="feedback" role="status"></p>
+        </form>
+        <p class="muted">Новое название появится и в ранее записанных операциях.</p>
+      </section>
+
+      <section class="app-screen workspace" id="plan-screen" hidden>
+        <div class="plan-head">
+          <h1 tabindex="-1">План на месяц</h1>
+          <input type="month" aria-label="Месяц" min="1000-01" max="9999-12" id="month" required pattern="[1-9][0-9]{3}-(0[1-9]|1[0-2])" placeholder="ГГГГ-ММ">
+        </div>
+        <div class="card balance" id="balance" aria-live="polite"></div>
+        <div class="card">
+          <h2>Ожидаемые доходы</h2>
+          <div id="sources"></div>
+          <details class="more-fields">
+            <summary>Добавить источник</summary>
+          <form id="expected">
+            <label>Источник<input name="label" required maxlength="100" placeholder="Зарплата, аванс…"></label>
+            <label>Доход, ₽<input name="amount" inputmode="decimal" required></label>
+            <button>Добавить доход в план</button>
+            <p class="feedback" role="status"></p>
+          </form>
+          </details>
+        </div>
+        <div class="card distribution">
+          <h2>Распределение</h2>
+          <details class="more-fields">
+          <summary>Установить лимит</summary>
+          <p class="muted">У каждой категории один лимит на месяц. Выберите категорию, чтобы задать или изменить сумму.</p>
+          <form id="allocation">
+            <label>Назначение<select name="bucket"></select></label>
+            <label>На что пойдут деньги<input name="label" maxlength="100" placeholder="Например, аренда и коммунальные услуги"></label>
+            <label>Лимит, ₽<input name="amount" inputmode="decimal" required></label>
+            <button>Сохранить лимит</button>
+            <p class="feedback" role="status"></p>
+          </form>
+          </details>
+          <div id="limits"></div>
+        </div>
+        <button id="export-month" class="cancel-edit">Скачать план и операции за месяц · CSV</button>
+      </section>
+
+      <section class="app-screen" id="charts-screen" aria-labelledby="charts-title" hidden>
+        <h1 id="charts-title" tabindex="-1">Аналитика</h1>
+        <div class="charts-grid"></div>
+        <template id="chart-template">
+          <article class="card chart">
+            <h2></h2>
+            <div class="chart-period" role="group" aria-label="Период">
+              <button type="button" data-months="1" aria-pressed="false">Месяц</button>
+              <button type="button" data-months="3" aria-pressed="false">Квартал</button>
+              <button type="button" data-months="12" aria-pressed="false">Год</button>
+              <button type="button" data-months="0" aria-pressed="true">Всё время</button>
+            </div>
+            <div class="period-nav" hidden>
+              <button type="button" aria-label="Предыдущий период">‹</button>
+              <strong aria-live="polite"></strong>
+              <button type="button" aria-label="Следующий период">›</button>
+            </div>
+            <div class="chart-dates">
+              <label>С<input type="date" name="from"></label>
+              <label>По<input type="date" name="to"></label>
+            </div>
+            <label>Категория<select><option value="">Все категории</option></select></label>
+            <label class="chart-switch">Подкатегории<input type="checkbox" role="switch"></label>
+            <p class="chart-empty empty muted" role="status" hidden></p>
+            <div class="chart-ring"><strong aria-live="polite"></strong></div>
+            <ul class="chart-legend"></ul>
+          </article>
+        </template>
       </section>
 
       <section class="app-screen" id="history-screen" aria-labelledby="history-title" hidden>
-        <h1 id="history-title" tabindex="-1">История расходов</h1>
+        <h1 id="history-title" tabindex="-1">История операций</h1>
         <div class="card">
-          <p class="muted" id="sync-status" role="status"></p>
-          <p class="empty muted" id="empty">Загружаем расходы…</p>
-          <ul class="expenses" id="expenses" aria-label="Записанные расходы"></ul>
+          <input type="search" id="search" placeholder="Поиск по категории или комментарию" aria-label="Поиск по категории или комментарию">
+          <details class="history-controls">
+            <summary>Фильтры и сортировка</summary>
+            <form id="history-filters">
+              <label>Дата с<input type="date" name="from"></label>
+              <label>Дата по<input type="date" name="to"></label>
+              <label>Сумма от, ₽<input name="minAmount" inputmode="decimal" placeholder="0"></label>
+              <label>Сумма до, ₽<input name="maxAmount" inputmode="decimal" placeholder="Без ограничения"></label>
+              <label>Тип операции<select name="kind"><option value="">Все типы</option><option value="expense">Расходы</option><option value="income">Доходы</option></select></label>
+              <label>Категория<select name="category"><option value="">Все категории</option></select></label>
+              <label>Порядок<select name="order"><option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option><option value="largest">Сначала крупные суммы</option><option value="smallest">Сначала мелкие суммы</option></select></label>
+              <button type="reset" class="cancel-edit">Сбросить фильтры</button>
+            </form>
+          </details>
+          <p class="empty muted" id="empty">Загружаем операции…</p>
+          <button id="export-history" class="cancel-edit">Скачать по фильтрам · CSV</button>
+          <div class="history-scroll" hidden>
+            <table aria-label="Записанные операции">
+              <thead><tr><th>Дата</th><th>Время</th><th>Тип</th><th>Категория</th><th>Сумма</th></tr></thead>
+              <tbody id="expenses"></tbody>
+            </table>
+          </div>
+          <dialog id="transaction-card" aria-labelledby="transaction-title">
+            <div class="transaction-header">
+              <h2 id="transaction-title">Карточка операции</h2>
+              <details id="transaction-actions">
+                <summary aria-label="Действия с операцией">⋯</summary>
+                <div class="transaction-menu">
+                  <button type="button" id="edit-transaction">Изменить</button>
+                  <button type="button" id="delete-transaction">Удалить</button>
+                </div>
+              </details>
+            </div>
+            <dl id="transaction-fields"></dl>
+            <div id="transaction-editor" hidden></div>
+            <button type="button" id="repeat">Повторить операцию</button>
+            <form method="dialog" id="transaction-back"><button class="cancel-edit" autofocus>Вернуться в историю</button></form>
+          </dialog>
           <p class="feedback" id="history-feedback" role="status"></p>
         </div>
       </section>
-      <p class="muted offline-status" id="offline-status" role="status"></p>
+      <p class="muted offline-status" id="sync-status" role="status"></p>
+
+      <p class="muted offline-status" id="demo-status" hidden>Тестовая версия</p>
     </main>
   </body>
 </html>
