@@ -586,3 +586,17 @@ button.trend-open{margin:8px 0 0;width:auto;font-size:14px;display:block;margin-
   .plan-picker{width:100%;max-width:100%;justify-content:space-between}
   .plan-picker #month{width:100%;text-align:center}
 }
+
+#login-screen {padding-top:clamp(28px,10svh,110px)}
+#login-screen .login-card {max-width:414px;padding:clamp(22px,6vw,34px);box-shadow:0 12px 50px #192a6010}
+#telegram-symbol {display:block;margin-bottom:24px}
+#login-title {font-size:clamp(24px,6.8vw,30px);margin:0 0 10px}
+#login-intro {font-size:1rem;line-height:1.55;margin-bottom:22px}
+#login-form label {font-size:.92rem;margin:0}
+#login-form input {display:block;margin:8px 0 14px;font-size:1rem;font-weight:450}
+#login-form #login-code {padding:10px 0 10px .34em;letter-spacing:.34em;text-align:center;font-size:1.65rem;font-weight:600;font-variant-numeric:tabular-nums}
+#login-code::placeholder {color:var(--muted);opacity:.45}
+.login-card button {min-height:50px}
+.login-card #send-code.cancel-edit {margin-top:10px;background:transparent;color:var(--accent);font-size:.92rem}
+.login-card button:disabled {cursor:default;opacity:.76}
+#login-feedback {margin-top:14px}
