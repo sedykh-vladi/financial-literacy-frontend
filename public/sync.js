@@ -4,21 +4,26 @@ export const syncTag = 'sync-expenses';
 
 export class SessionRequiredError extends Error {}
 
-export async function syncExpenses() {
+export async function syncExpenses(signal) {
+  function requestSignal() {
+    if (signal?.aborted) throw signal.reason;
+    const timeout = AbortSignal.timeout(10_000);
+    return signal && AbortSignal.any ? AbortSignal.any([signal,timeout]) : timeout;
+  }
   const pendingTransactions = await listPendingExpenses();
   // IndexedDB returns keys in order, so categories precede subcategories and plans.
   for (const { status, ...row } of await listPlanning()) {
     if (status !== 'pending') continue;
     const result = await fetch('/api/planning', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(row), signal: AbortSignal.timeout(10000),
+      body: JSON.stringify(row), signal: requestSignal(),
     });
     if (result.status === 401) throw new SessionRequiredError();
     if ([400, 409].includes(result.status)) await mergePlanning([row], 'rejected');
     else if (!result.ok || (await result.json()).id !== row.id) throw new Error('Planning sync failed');
     else await mergePlanning([row]);
   }
-  const planning = await fetch('/api/planning', { signal: AbortSignal.timeout(10000) });
+  const planning = await fetch('/api/planning', { signal: requestSignal() });
   if (planning.status === 401) throw new SessionRequiredError();
   if (!planning.ok) throw new Error('Planning unavailable');
   await mergePlanning(await planning.json());
@@ -34,7 +39,7 @@ export async function syncExpenses() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(mutation),
-      signal: AbortSignal.timeout(10_000),
+      signal: requestSignal(),
     });
 
     if (response.status === 401) throw new SessionRequiredError();
@@ -49,7 +54,7 @@ export async function syncExpenses() {
   }
 
   for (const kind of ['expense', 'income']) {
-    const response = await fetch(`/api/${kind}-changes`, { signal: AbortSignal.timeout(10_000) });
+    const response = await fetch(`/api/${kind}-changes`, { signal: requestSignal() });
     if (response.status === 401) throw new SessionRequiredError();
     if (!response.ok) throw new Error('Transaction history was not received');
     const records = await response.json();
@@ -62,14 +67,14 @@ export async function syncExpenses() {
   for (const { status, ...entry } of pending) {
     const response = await fetch('/api/loan-entries', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(entry), signal: AbortSignal.timeout(10000),
+      body: JSON.stringify(entry), signal: requestSignal(),
     });
     if (response.status === 401) throw new SessionRequiredError();
     if ([400, 409].includes(response.status)) await saveLoanEntry({ ...entry, status: 'rejected' });
     else if (!response.ok || (await response.json()).id !== entry.id) throw new Error('Loan sync failed');
     else await saveLoanEntry({ ...entry, status: 'synced' });
   }
-  const response = await fetch('/api/loan-changes', { signal: AbortSignal.timeout(10000) });
+  const response = await fetch('/api/loan-changes', { signal: requestSignal() });
   if (response.status === 401) throw new SessionRequiredError();
   if (!response.ok) throw new Error('Loan history unavailable');
   await mergeLoanEntries(await response.json());

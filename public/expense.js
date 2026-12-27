@@ -55,7 +55,10 @@ export function suggestSubcategory(expenses, category) {
 }
 
 export function parseRubles(input) {
-  const parts = /^(\d{1,10})(?:[,.](\d{1,2}))?$/.exec(input.trim());
+  const text = input.trim();
+  const grouped = /^\d{1,3}(?:[ \u00a0\u202f]\d{3}){1,3}(?:[.,]\d{1,2})?$/;
+  const normalized = grouped.test(text) ? text.replace(/[ \u00a0\u202f]/g, '') : text;
+  const parts = /^(\d{1,10})(?:[,.](\d{1,2}))?$/.exec(normalized);
   if (!parts) return null;
 
   const amount = Number(parts[1]) * 100 + Number((parts[2] ?? '').padEnd(2, '0'));
@@ -80,4 +83,38 @@ export function validExpense(expense) {
 
   const day = new Date(`${date}T00:00:00Z`);
   return !Number.isNaN(day.valueOf()) && day.toISOString().slice(0, 10) === date;
+}
+
+// Only + and - are supported. Parse both sides separately to keep integer kopecks.
+export function entryAmount(value) {
+  const tokens = value.split(/([+-])/);
+  let total = parseRubles(tokens[0]);
+  if (total === null) return null;
+  for (let i=1;i<tokens.length;i+=2) {
+    const amount = parseRubles(tokens[i+1]);
+    if (amount === null) return null;
+    total += tokens[i]==='+' ? amount : -amount;
+  }
+  return total>0 && total<=maxKopecks ? total : null;
+}
+
+export function splitAmount(total,count) {
+  if (!Number.isSafeInteger(total) || total < 1 || !Number.isInteger(count) || count < 2 || count > 99) return null;
+  return Math.round(total/count) || null;
+}
+
+const normalize = label => String(label ?? '').toLowerCase().replaceAll('ё','е');
+export function searchTransactions(query) {
+  const clean = normalize(query.trim());
+  const numeric = /^[\d\s.,]+₽?$/.test(clean);
+  const terms = (numeric && !clean.includes('.') ? clean.replace(/[\s₽]/g,'') : clean).split(/\s+/);
+  const precise = numeric && clean.includes('.') ? parseRubles(clean.replace(/₽$/,'')) : null;
+  return row => {
+    if (precise !== null && row.amount === precise) return true;
+    const fields = [row.comment,row.date,row.date.split('-').reverse().join('.'),
+      String(row.amount/100).replace('.',','),(row.amount/100).toFixed(2).replace('.',','),
+      categories[row.category],incomeCategories[row.category],subcategories[row.category]?.[row.subcategory]];
+    const text = fields.map(normalize).join('\n');
+    return terms.every(term=>text.includes(term));
+  };
 }
