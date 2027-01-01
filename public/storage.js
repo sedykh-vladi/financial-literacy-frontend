@@ -133,6 +133,18 @@ export function listPlanning() {
   return useStore('readonly', store => store.getAll(), 'planning');
 }
 
+export function addMissingLimits(rows) {
+  return useStore('readwrite', store => {
+    for (const { id, amount, label } of rows) {
+      const request = store.get(id);
+      request.onsuccess = () => {
+        if (!request.result) store.add({id, amount, label, revision:1, isDeleted:false, status:'pending'});
+      };
+    }
+    return store.count();
+  }, 'planning');
+}
+
 export function savePlanning(row) {
   return useStore('readwrite', store => {
     const request = store.get(row.id);
