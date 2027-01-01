@@ -1,4 +1,5 @@
 import { setupLogin } from './login.js';
+import { setupPhoneLock } from './phone-lock.js';
 import { setupPlanning, drawTrend, exportHistory, options } from './planning.js';
 import { setupLoans } from './loans.js';
 import { categories, entryAmount, incomeCategories, maxCommentLength, parseRubles, searchTransactions, splitAmount, subcategories, suggestCategory, suggestSubcategory, validExpense } from './expense.js';
@@ -102,6 +103,23 @@ const offlineDemoKey = 'finance-offline-demo';
 const localDevelopment = location.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(location.hostname);
 const dismissals = new WeakMap();
 let accessGranted = false;
+const phoneLock=setupPhoneLock({
+  restore:restoreAccess,
+  signOut:()=>signOut.click(),
+  hideJournal() {
+    accessGranted=false;
+    pauseSync();
+    if (transactionCard.open) transactionCard.close();
+    storageError.hidden=true;
+    sessionRequest?.abort();
+    sessionsPanel.open=false;
+    sessionList.replaceChildren();
+    loginScreen.hidden=content.hidden=nav.hidden=true;
+    document.getElementById('profile-link').hidden=true;
+    document.getElementById('credentials-form').reset();
+    save.disabled=true;
+  },
+});
 let expiresOnDevice = 0;
 let syncing;
 let retryRequested = false;
@@ -991,6 +1009,7 @@ function setFeedback(element, message, error = false) {
 }
 
 function lockAccess(message = '') {
+  phoneLock.reset();
   storageError.hidden = true;
   if (transactionCard.open) transactionCard.close();
   drafts.clear();
@@ -1038,7 +1057,6 @@ async function completeLogin(session) {
 }
 
 async function grantAccess(expiresAt, demo = false, session = {}) {
-  accessGranted = true;
   expiresOnDevice = expiresAt ?? 0;
   const method = session.method || loginProvider;
   if (expiresAt) {
@@ -1055,9 +1073,13 @@ async function grantAccess(expiresAt, demo = false, session = {}) {
   if (localDevelopment && !expiresAt && !demo) localStorage.setItem(offlineLocalKey, '1');
   else localStorage.removeItem(offlineLocalKey);
   // Open the encrypted history before starting a sync or enabling new writes.
-  try { await showExpenses(); }
+  try {
+    if (!await phoneLock.prepare(Boolean(expiresAt))) return;
+    accessGranted = true;
+    await showExpenses();
+  }
   catch {
-    if (!accessGranted) return;
+    if (!document.getElementById('unlock-screen').hidden) return;
     accessGranted = false;
     syncing?.abort();
     loginScreen.hidden = content.hidden = true;
@@ -1180,14 +1202,15 @@ signOut.addEventListener('click', async () => {
     if (!response.ok) throw new Error('Logout failed');
     lockAccess();
   } catch {
-    offlineStatus.textContent = 'Для выхода подключитесь к интернету и попробуйте снова.';
+    const feedback = document.getElementById('unlock-screen').hidden ? offlineStatus : document.getElementById('unlock-feedback');
+    feedback.textContent = 'Для выхода подключитесь к интернету и попробуйте снова.';
   } finally {
     signOut.disabled = false;
   }
 });
 
 window.addEventListener('storage', (event) => {
-  if (event.key === offlineAccessKey && !event.newValue && accessGranted && expiresOnDevice) lockAccess();
+  if (event.key === offlineAccessKey && !event.newValue && expiresOnDevice) lockAccess();
 });
 
 function resetForm() {
@@ -1492,7 +1515,8 @@ if (typeof crypto.randomUUID === 'function') {
 
 document.querySelector('.skip').onclick = event => {
   event.preventDefault();
-  const target = accessGranted ? content : loginScreen;
+  const lock = document.getElementById('unlock-screen');
+  const target = accessGranted ? content : lock.hidden ? loginScreen : lock;
   target.tabIndex = -1;
   target.focus();
 };
