@@ -611,10 +611,10 @@ button.trend-open{margin:8px 0 0;width:auto;font-size:14px;display:block;margin-
 #send-code:hover:enabled,#credentials-later:hover {background:var(--soft)}
 #send-code:disabled {color:var(--muted)}
 #credentials-later {display:grid;place-items:center;min-height:44px;margin-top:10px;border-radius:12px;font-size:.94rem;font-weight:600}
-:is(#credentials-panel,#sessions-panel) summary {min-height:44px;display:flex;align-items:center;justify-content:space-between;color:var(--ink);font-weight:600;cursor:pointer}
-:is(#credentials-panel,#sessions-panel) summary::-webkit-details-marker {display:none}
-:is(#credentials-panel,#sessions-panel) summary::after {content:'＋';color:var(--accent)}
-:is(#credentials-panel,#sessions-panel)[open] summary::after {content:'−'}
+:is(#credentials-panel,#sessions-panel,#phone-lock) summary {min-height:44px;display:flex;align-items:center;justify-content:space-between;color:var(--ink);font-weight:600;cursor:pointer}
+:is(#credentials-panel,#sessions-panel,#phone-lock) summary::-webkit-details-marker {display:none}
+:is(#credentials-panel,#sessions-panel,#phone-lock) summary::after {content:'＋';color:var(--accent)}
+:is(#credentials-panel,#sessions-panel,#phone-lock)[open] summary::after {content:'−'}
 #credentials-form {margin-top:16px}
 #credentials-form input {display:block;margin-top:6px;font-size:1rem;font-weight:450}
 
@@ -627,3 +627,16 @@ button.trend-open{margin:8px 0 0;width:auto;font-size:14px;display:block;margin-
 #session-list button {width:auto}
 #sessions-panel .muted {font-size:.86rem}
 #sessions-panel button:hover:enabled {background:var(--soft)}
+.privacy-cover body,.privacy-cover dialog {visibility:hidden!important}
+#unlock-screen {padding-top:clamp(20px,7svh,90px)}
+#unlock-screen .card {max-width:390px;padding:clamp(22px,6vw,34px);text-align:center}
+.lock-icon {width:50px;height:50px;padding:12px;border-radius:16px;background:var(--soft);color:var(--accent);margin-bottom:14px}
+#unlock-title {font-size:clamp(1.25rem,5vw,1.55rem);margin-bottom:18px}
+#unlock-screen .muted,#phone-lock .muted {margin:12px 0;font-size:.89rem}
+#unlock-form input,#pin-settings input {display:block;margin:6px 0 10px;font-size:1.12rem;font-weight:500;letter-spacing:.28em}
+#unlock-form input {text-align:center;font-size:1.55rem;letter-spacing:.45em;padding-left:.45em}
+#pin-settings input::placeholder {letter-spacing:normal}
+#lock-actions .appearance {margin:16px 0;gap:12px;flex-wrap:wrap}
+#lock-actions select {margin:0;width:auto;font-size:1rem}
+#pin-disable {color:var(--negative);background:transparent}
+#unlock-screen button,#phone-lock button {min-height:48px}

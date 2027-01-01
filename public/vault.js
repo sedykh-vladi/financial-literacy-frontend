@@ -2,7 +2,9 @@
 const stores = ['expenses','loans','planning'];
 const encode = value => new TextEncoder().encode(JSON.stringify(value));
 const decoder = new TextDecoder();
-let opening;
+let opening, unlocked;
+let generation = 0;
+const database = () => open('finance-expenses',8,upgrade);
 
 function open(name, version, upgrade) {
   return new Promise((resolve,reject) => {
@@ -76,7 +78,7 @@ async function unseal(key,name,envelope) {
 }
 
 function upgrade(db,version,tx) {
-  db.createObjectStore('control');
+  if (version < 7) db.createObjectStore('control');
   if (version < 6) db.createObjectStore('planning',{keyPath:'id'});
   if (version < 5) db.createObjectStore('loans',{keyPath:'id'});
   if (!version) db.createObjectStore('expenses',{keyPath:'id'}).createIndex('status','status');
@@ -123,13 +125,15 @@ async function migrate(db,key) {
 }
 
 async function initialize() {
-  const db = await open('finance-expenses',7,upgrade);
+  const db = await database();
   try {
     const marker = await read(db,'control','seal');
-    const key = await deviceKey(!marker);
+    const lock = await read(db,'control','lock');
+    if (lock && unlocked?.id !== lock.id) throw new Error('Locked');
+    const key = lock ? unlocked.key : await deviceKey(!marker);
     if (!marker) await migrate(db,key);
     await unseal(key,'control',marker ?? await read(db,'control','seal'));
-    return {db,key};
+    return {db,key,lockId:lock?.id};
   } catch (error) { db.close(); throw error; }
 }
 
@@ -154,7 +158,7 @@ export async function readRows(name,options) {
 }
 
 export async function changeRows(name,change,id) {
-  const {db,key} = await vault();
+  const {db,key,lockId} = await vault();
   // Compare versions inside the commit. Re-evaluate the mutation if a tab or sync won the race.
   for (;;) {
     const {rows,records,version} = await snapshot(db,key,name,{id});
@@ -165,8 +169,10 @@ export async function changeRows(name,change,id) {
     if (!updates.size) return result;
     const encrypted = await Promise.all([...updates.values()].map(row=>seal(key,name,row,keys.get(row.id))));
     const committed = await transact(db,[name,'control'],'readwrite',(store,done) => {
+      const lock = store('control').get('lock');
       const counter = store('control').get(name);
       counter.onsuccess = () => {
+        if (lock.result?.id !== lockId) return counter.transaction.abort();
         if ((counter.result ?? 0) !== version) return done(false);
         for (const row of encrypted) store(name).put(row);
         store('control').put(version+1,name);
@@ -175,4 +181,134 @@ export async function changeRows(name,change,id) {
     });
     if (committed) return result;
   }
+}
+
+// A PIN protects a new data key. The original, automatically accessible key cannot open locked rows.
+export async function phoneProtection() {
+  const db = await database();
+  try { return await read(db,'control','lock'); }
+  finally { db.close(); }
+}
+
+function forgetVault() {
+  generation++;
+  unlocked = undefined;
+  const previous = opening;
+  opening = undefined;
+  previous?.then(({db})=>db.close(),()=>{});
+}
+
+export function lockJournal() {
+  forgetVault();
+}
+
+async function pinKey(pin,salt) {
+  if (!/^[0-9]{6}$/.test(pin)) throw new Error('pin');
+  const input = await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt},
+    input,{name:'AES-KW',length:256},false,['wrapKey','unwrapKey']);
+}
+
+const unwrap = (bytes,wrappingKey,extractable=false) => crypto.subtle.unwrapKey(
+  'raw',bytes,wrappingKey,'AES-KW',{name:'AES-GCM'},extractable,['encrypt','decrypt']);
+
+async function pinEnvelope(pin,key) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const wrapped = await crypto.subtle.wrapKey('raw',key,await pinKey(pin,salt),'AES-KW');
+  return {salt,wrapped};
+}
+
+async function countAttempt(id,success) {
+  const db=await database();
+  try {
+    return await transact(db,'control','readwrite',(store,done)=>{
+      const request=store('control').get('lock');
+      request.onsuccess=()=>{
+        const lock=request.result;
+        if (lock?.id!==id) return request.transaction.abort();
+        if (lock.waitUntil>Date.now()) return done(lock.waitUntil);
+        lock.errors = success ? 0 : (lock.errors || 0)+1;
+        lock.waitUntil = lock.errors>=5 ? Date.now()+60000 : 0;
+        if (lock.waitUntil) lock.errors=0;
+        store('control').put(lock,'lock');
+        done(lock.waitUntil);
+      };
+    });
+  } finally { db.close(); }
+}
+
+async function checkPin(pin,lock,extractable=false) {
+  if (lock.waitUntil > Date.now()) throw new Error('cooldown');
+  const wrapping = await pinKey(pin,lock.salt);
+  let key;
+  try { key = await unwrap(lock.wrapped,wrapping,extractable); }
+  catch (error) {
+    if (!['OperationError','DataError'].includes(error.name)) throw error;
+  }
+  if (await countAttempt(lock.id,Boolean(key))) throw new Error('cooldown');
+  if (!key) throw new Error('pin');
+  return key;
+}
+
+export async function unlockJournal(pin) {
+  const before = generation;
+  const lock = await phoneProtection();
+  const key = await checkPin(pin,lock);
+  if (generation!==before) throw new Error('cancelled');
+  unlocked = {id:lock.id,key};
+}
+
+// Re-encrypt all three stores and change the locking policy in a single transaction.
+// Another tab or a sync that wrote since the snapshot wins; the caller can retry.
+async function replaceProtection(previous,next,newKey,rotate,before) {
+  const {db,key,lockId} = await vault();
+  if (previous?.id!==lockId || generation!==before) throw new Error('changed');
+  const converted = new Map();
+  if (rotate) {
+    for (const name of stores) {
+      const {rows,records,version} = await snapshot(db,key,name);
+      const encrypted = await Promise.all(rows.map((row,i)=>seal(newKey,name,row,records[i].id)));
+      converted.set(name,{version,encrypted});
+    }
+  }
+  const marker = await seal(newKey,'control',{id:'seal'});
+  if (generation!==before) throw new Error('changed');
+  await transact(db,[...stores,'control'],'readwrite',store=>{
+    const control=store('control');
+    const current=control.get('lock');
+    current.onsuccess=()=>{
+      if (current.result?.id!==lockId || generation!==before) return current.transaction.abort();
+      for (const [name,{version,encrypted}] of converted) {
+        const counter=control.get(name);
+        counter.onsuccess=()=>{
+          if ((counter.result ?? 0)!==version) return counter.transaction.abort();
+          for (const entry of encrypted) store(name).put(entry);
+          control.put(version+1,name);
+        };
+      }
+      control.put(marker,'seal');
+      if (next) control.put(next,'lock');
+      else control.delete('lock');
+    };
+  });
+  const interrupted=generation!==before;
+  forgetVault();
+  if (next && !interrupted) unlocked={id:next.id,key:newKey};
+  localStorage.setItem('finance.lock.change',crypto.randomUUID());
+  if (interrupted) throw new Error('changed');
+}
+
+export async function configurePin(oldPin,newPin) {
+  const before=generation;
+  const previous=await phoneProtection();
+  if (!previous && !newPin) throw new Error('changed');
+  const source=previous ? await checkPin(oldPin,previous,true)
+    : await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt','decrypt']);
+  if (!newPin) {
+    await replaceProtection(previous,null,await deviceKey(true),true,before);
+    return;
+  }
+  const next={...previous,id:crypto.randomUUID(),...await pinEnvelope(newPin,source),errors:0,waitUntil:0};
+  const key=await unwrap(next.wrapped,await pinKey(newPin,next.salt));
+  await replaceProtection(previous,next,key,!previous,before);
 }

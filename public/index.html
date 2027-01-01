@@ -29,6 +29,23 @@
       </div>
     </header>
 
+    <main id="unlock-screen" hidden>
+      <section class="app-screen card" aria-labelledby="unlock-title">
+        <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v3" stroke-linecap="round"/>
+        </svg>
+        <h1 id="unlock-title">Журнал заблокирован</h1>
+        <form id="unlock-form" autocomplete="off" method="post">
+          <label>PIN-код приложения
+            <input id="unlock-pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="••••••" autocomplete="off" enterkeyhint="go" required>
+          </label>
+          <button>Разблокировать</button>
+        </form>
+        <p id="unlock-feedback" class="feedback" role="status"></p>
+        <p class="muted">Введите 6 цифр, которые вы задали на этом телефоне.</p>
+        <button id="unlock-exit" class="cancel-edit" hidden>Выйти из аккаунта</button>
+      </section>
+    </main>
     <main id="storage-error" hidden>
       <section class="app-screen card" role="alert">
         <h1>Не удалось открыть журнал</h1>
@@ -215,6 +232,26 @@
           </form>
           <p class="feedback" id="credentials-feedback" role="status"></p>
           <a id="credentials-later" href="#expenses" hidden>Продолжить без пароля</a>
+        </details>
+        <details id="phone-lock" class="card more-fields" hidden>
+          <summary>Блокировка приложения</summary>
+          <p id="pin-note" class="muted"></p>
+          <div id="lock-actions" hidden>
+            <label class="appearance">После сворачивания
+              <select id="lock-delay"><option value="0">Сразу</option><option value="60" selected>Через минуту</option><option value="300">Через 5 минут</option></select>
+            </label>
+            <button type="button" id="lock-now">Заблокировать сейчас</button>
+            <button type="button" class="cancel-edit" id="pin-change">Изменить PIN-код</button>
+            <button type="button" class="cancel-edit" id="pin-disable">Отключить блокировку</button>
+          </div>
+          <form id="pin-settings" method="post" autocomplete="off">
+            <label hidden>Текущий PIN-код<input id="pin-old" type="password" autocomplete="off" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required disabled></label>
+            <label>Новый PIN-код<input id="pin-new" type="password" autocomplete="off" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6 цифр" required></label>
+            <label>Повторите PIN-код<input id="pin-repeat" type="password" autocomplete="off" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>
+            <button id="pin-save">Включить блокировку</button>
+            <button type="button" id="pin-cancel" class="cancel-edit" hidden>Отмена</button>
+          </form>
+          <p id="pin-feedback" class="feedback" role="status"></p>
         </details>
         <details id="sessions-panel" class="card more-fields" hidden>
           <summary>Активные сеансы</summary>
