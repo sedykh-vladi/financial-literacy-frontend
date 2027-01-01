@@ -41,7 +41,10 @@
           <label hidden>Пароль
             <input id="owner-password" name="password" type="password" autocomplete="current-password" minlength="16" maxlength="256" required disabled>
           </label>
-          <a id="register" href="#login-code" title="Получить код в Telegram" hidden>Зарегистрироваться</a>
+          <a id="register" href="#telegram-username" title="Регистрация через Telegram" hidden>Зарегистрироваться</a>
+          <label hidden>Имя пользователя в Telegram
+            <input id="telegram-username" name="telegramUsername" placeholder="@username" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="33" enterkeyhint="go" aria-describedby="login-intro login-feedback" required disabled>
+          </label>
           <label hidden>Код из Telegram
             <input id="login-code" name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" title="Введите шесть цифр" autocomplete="one-time-code" enterkeyhint="go" aria-describedby="login-feedback" placeholder="000000" required disabled>
           </label>
