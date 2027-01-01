@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { withBrowser, withServer } from './runtime.mjs';
 
-let code;
-const telegram = {ownerId:'777', async sendCode(value) { code = value; }};
+let code, sends = 0;
+const telegram = {ownerId:'777', async sendCode(value) { code = value; sends++; }};
 
 await withBrowser(browser => withServer(async (origin,server) => {
   const page = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ru-RU'});
@@ -21,11 +21,24 @@ await withBrowser(browser => withServer(async (origin,server) => {
     await page.waitForSelector('#login-code');
     assert.match(code,/^\d{6}$/);
     assert.equal(await page.isDisabled('#send-code'),true);
+    const previousCode=code;
+    await page.fill('#login-code','123');
+    await page.click('#login-back');
+    assert.equal(await page.isVisible('#login-code'),false);
+    assert.equal(await page.isEnabled('#send-code'),true);
+    await page.reload();
+    await page.waitForSelector('#send-code:enabled');
+    await page.click('#send-code');
+    await page.waitForSelector('#login-code');
+    assert.equal(await page.inputValue('#login-code'),'');
+    assert.equal(sends,2);
+    assert.notEqual(previousCode,code);
+    console.log('ok back, reload and return with a fresh code');
     await page.reload();
     await page.waitForSelector('#login-code');
     const storage=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('finance.telegram.pending')));
     assert.deepEqual(Object.keys(storage).sort(),['challengeId','expiresAt','retryAt']);
-    await page.fill('#login-code',code==='123456'?'111111':'123456');
+    await page.fill('#login-code',previousCode);
     await page.click('#login-submit');
     await page.waitForSelector('#login-feedback[data-error=true]');
     assert.equal(await get('/api/expenses'),401);
