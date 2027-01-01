@@ -231,9 +231,39 @@ await withBrowser(browser => withServer(async (origin,server) => {
     assert.equal(await page.locator('#expenses tr').count(),1);
     assert.equal(sends,4);
     console.log('ok Telegram button signs a registered owner in without setup');
-    await page.click('#sign-out');
+    const other=await browser.newPage({viewport:{width:320,height:680},userAgent:'Mozilla/5.0 (iPhone) Safari/605.1'});
+    async function signInElsewhere() {
+      await other.goto(origin+'/#settings');
+      await other.fill('#owner-username','Владелец');
+      await other.fill('#owner-password',secret);
+      await other.click('#login-submit');
+      await other.waitForSelector('#settings-screen');
+    }
+    await signInElsewhere();
+    await page.click('#sessions-panel summary');
+    await page.waitForSelector('#session-list button');
+    assert.equal(await page.locator('#session-list li').count(),2);
+    assert.match(await page.textContent('#session-list'),/Этот сеанс/);
+    assert.match(await page.textContent('#session-list'),/iPhone/);
+    page.once('dialog',dialog=>dialog.accept());
+    await page.click('#session-list button');
+    await page.waitForSelector('#session-list button',{state:'detached'});
+    assert.equal(await get('/api/expenses'),200);
+    await signInElsewhere();
+    await page.click('#refresh-sessions');
+    await page.waitForSelector('#session-list button');
+    page.once('dialog',dialog=>dialog.dismiss());
+    await page.click('#logout-all');
+    assert.equal(await get('/api/expenses'),200);
+    page.once('dialog',dialog=>dialog.accept());
+    await page.click('#logout-all');
     await telegramButton.waitFor();
-    assert.equal(await page.textContent('#login-feedback'),'');
+    assert.equal(await get('/api/expenses'),401);
+    assert.equal(await page.evaluate(()=>localStorage.getItem('finance-offline-session-expiry')),null);
+    await other.reload();
+    await other.waitForSelector('#send-code');
+    await other.close();
+    console.log('ok session list, remote sign-out and sign-out on all devices');
     assert.deepEqual(errors,[]);
     console.log('ok logout, no offline authorization after logout');
   } finally {await page.close();}

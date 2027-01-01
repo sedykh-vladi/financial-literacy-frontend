@@ -11,6 +11,10 @@ const loginScreen = document.querySelector('#login-screen');
 const login = setupLogin(completeLogin, restoreAccess);
 let loginProvider;
 const signOut = document.querySelector('#sign-out');
+const sessionsPanel = document.getElementById('sessions-panel');
+const sessionList = document.getElementById('session-list');
+const sessionFeedback = document.getElementById('session-feedback');
+let sessionRequest;
 const form = document.querySelector('#expense-form');
 const { amount, category, subcategory, date, time, comment } = form.elements;
 const formTitle = document.querySelector('#new-expense');
@@ -1000,6 +1004,11 @@ function lockAccess(message = '') {
   nav.hidden = true;
   document.getElementById('profile-link').hidden = true;
   signOut.hidden = true;
+  sessionRequest?.abort();
+  sessionsPanel.open = false;
+  sessionsPanel.hidden = true;
+  sessionList.replaceChildren();
+  sessionFeedback.textContent = '';
   demoStatus.hidden = true;
   save.disabled = true;
   expenseHistory = [];
@@ -1053,6 +1062,7 @@ async function grantAccess(expiresAt, demo = false, session = {}) {
   nav.hidden = false;
   document.getElementById('profile-link').hidden = false;
   signOut.hidden = !expiresAt;
+  sessionsPanel.hidden = !expiresAt;
   const sessionNote = document.getElementById('session-note');
   sessionNote.hidden = !expiresAt;
   if (expiresAt) {
@@ -1085,6 +1095,71 @@ async function restoreAccess() {
   if (session.required && session.authenticated && session.expiresAt > Date.now()) return grantAccess(session.expiresAt,false,session);
   lockAccess();
 }
+
+function deviceRow(session) {
+  const row = document.createElement('li');
+  const description = document.createElement('div');
+  const name = document.createElement('strong');
+  name.textContent = session.device || 'Устройство';
+  const details = document.createElement('span');
+  details.className = 'muted';
+  const method = session.method === 'telegram' ? 'Telegram' : 'Пароль';
+  const date = time => new Date(time).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
+  details.textContent = method + ' · ' + date(session.startedAt) + ' · до ' + date(session.expiresAt);
+  description.append(name,details);
+  row.append(description);
+  if (session.current) {
+    const here = document.createElement('span');
+    here.textContent = 'Этот сеанс';
+    row.append(here);
+  } else {
+    const end = document.createElement('button');
+    end.type = 'button';
+    end.textContent = 'Завершить';
+    end.setAttribute('aria-label','Завершить сеанс · ' + name.textContent + ' · ' + date(session.startedAt));
+    end.onclick = () => {
+      if (confirm('Завершить сеанс на устройстве «' + name.textContent + '»?')) void manageSessions(session.id,row);
+    };
+    row.append(end);
+  }
+  return row;
+}
+
+async function manageSessions(target,row) {
+  if (sessionsPanel.hidden || sessionRequest) return;
+  const run = sessionRequest = new AbortController();
+  const buttons = sessionsPanel.querySelectorAll('button');
+  buttons.forEach(button => button.disabled = true);
+  setFeedback(sessionFeedback,target ? 'Завершаем сеансы…' : 'Обновляем список…');
+  try {
+    const url = '/api/sessions' + (target && target !== 'all' ? '/' + target : '');
+    const response = await fetch(url,{method:target ? 'DELETE' : 'GET',
+      signal:AbortSignal.any ? AbortSignal.any([run.signal,AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000)});
+    if (run.signal.aborted) return;
+    if (response.status === 401) return lockAccess('Войдите снова, чтобы продолжить.');
+    if (!response.ok && !(target && target !== 'all' && response.status === 404)) throw new Error();
+    if (target === 'all') return lockAccess('Все сеансы завершены.');
+    if (target) {
+      row.remove();
+      setFeedback(sessionFeedback,'Сеанс завершён.');
+    } else {
+      const sessions = await response.json();
+      if (run.signal.aborted) return;
+      sessionList.replaceChildren(...sessions.map(deviceRow));
+      setFeedback(sessionFeedback,'');
+    }
+  } catch {
+    if (!run.signal.aborted) setFeedback(sessionFeedback,'Проверьте подключение и повторите попытку.',true);
+  } finally {
+    sessionRequest = undefined;
+    buttons.forEach(button => button.disabled = false);
+  }
+}
+sessionsPanel.ontoggle = () => { if (sessionsPanel.open) void manageSessions(); };
+document.getElementById('refresh-sessions').onclick = () => manageSessions();
+document.getElementById('logout-all').onclick = () => {
+  if (confirm('Выйти со всех устройств, включая это? Для нового входа понадобится интернет.')) void manageSessions('all');
+};
 
 signOut.addEventListener('click', async () => {
   signOut.disabled = true;

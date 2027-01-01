@@ -209,6 +209,14 @@
           <p class="feedback" id="credentials-feedback" role="status"></p>
           <a id="credentials-later" href="#expenses" hidden>Продолжить без пароля</a>
         </details>
+        <details id="sessions-panel" class="card more-fields" hidden>
+          <summary>Активные сеансы</summary>
+          <ul id="session-list"></ul>
+          <p class="feedback" id="session-feedback" role="status"></p>
+          <p class="muted">Устройства без сети узнают о выходе при подключении. Локальные записи сохранятся.</p>
+          <button type="button" class="cancel-edit" id="refresh-sessions">Обновить список</button>
+          <button type="button" class="cancel-edit" id="logout-all">Выйти со всех устройств</button>
+        </details>
         <h2>Настройки</h2>
         <div class="card preferences">
           <div class="appearance">
