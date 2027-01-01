@@ -597,17 +597,15 @@ button.trend-open{margin:8px 0 0;width:auto;font-size:14px;display:block;margin-
 #login-form #login-code {padding:10px 0 10px .34em;letter-spacing:.34em;text-align:center;font-size:1.65rem;font-weight:600;font-variant-numeric:tabular-nums}
 #login-code::placeholder {color:var(--muted);opacity:.45}
 .login-card button {min-height:50px}
-.login-card #send-code.cancel-edit {margin-top:10px;background:transparent;color:var(--accent);font-size:.92rem}
 .login-card button:disabled {cursor:default;opacity:.76}
 #login-feedback {margin-top:14px}
 #login-back {display:flex;align-items:center;gap:8px;min-height:44px;width:auto;margin:-10px 0 10px;padding:0 6px 0 0;background:transparent;color:var(--accent);font-size:.94rem}
 #login-back span {font-size:1.28rem}
-#login-divider {display:flex;align-items:center;gap:14px;color:var(--muted);font-size:.875rem;margin:16px 0}
-#login-divider::before,#login-divider::after {content:"";flex:1;height:1px;background:var(--border)}
-#send-code {display:flex;align-items:center;justify-content:center;gap:9px;margin:0;background:var(--paper);border:1px solid var(--border);color:var(--ink)}
-#send-code:hover:enabled {background:var(--soft)}
-#send-code.cancel-edit {border-color:transparent;color:var(--accent)}
-#first-login {margin:16px auto 0;max-width:34ch;text-align:center;text-wrap:pretty}
+#send-code {display:flex;align-items:center;justify-content:center;gap:10px;margin-top:14px;padding:8px 4px;background:transparent;color:var(--accent);font-size:.94rem;line-height:1.4}
+#send-label {max-width:23ch;text-wrap:balance}
+#send-code:hover:enabled,#credentials-later:hover {background:var(--soft)}
+#send-code:disabled {color:var(--muted)}
+#credentials-later {display:grid;place-items:center;min-height:44px;margin-top:10px;border-radius:12px;font-size:.94rem;font-weight:600}
 #credentials-panel summary {min-height:44px;display:flex;align-items:center;justify-content:space-between;color:var(--ink);font-weight:600;cursor:pointer}
 #credentials-panel summary::-webkit-details-marker {display:none}
 #credentials-panel summary::after {content:'＋';color:var(--accent)}

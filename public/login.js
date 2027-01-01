@@ -11,6 +11,7 @@ export function setupLogin(enterApp, reconnect) {
   const submit = byId('login-submit');
   const send = byId('send-code');
   const sendLabel = byId('send-label');
+  const telegramAction = sendLabel.textContent;
   const back = byId('login-back');
   const code = byId('login-code');
   const username = byId('owner-username');
@@ -18,6 +19,7 @@ export function setupLogin(enterApp, reconnect) {
   const settings = byId('credentials-panel');
   const credentials = byId('credentials-form');
   const settingsFeedback = byId('credentials-feedback');
+  const later = byId('credentials-later');
   let provider, challenge, timer, busy = false;
   let retryAt = 0;
 
@@ -49,7 +51,6 @@ export function setupLogin(enterApp, reconnect) {
     intro.textContent = checking ? 'Отправили код в личный чат с ботом «Мои финансы». Он действует 5 минут.'
       : provider ? 'Введите пароль владельца, чтобы открыть журнал.' : 'Для первого входа нужно подключение к серверу.';
     byId('telegram-symbol').toggleAttribute('hidden',checking);
-    byId('login-divider').hidden = byId('first-login').hidden = !telegram || checking;
     form.hidden = !provider;
     username.disabled = username.parentElement.hidden = !telegram || checking;
     password.disabled = password.parentElement.hidden = !provider || checking;
@@ -57,8 +58,7 @@ export function setupLogin(enterApp, reconnect) {
     byId('login-retry').hidden = Boolean(provider);
     send.hidden = !telegram;
     send.disabled = busy || waiting > 0;
-    send.classList.toggle('cancel-edit',checking);
-    sendLabel.textContent = waiting ? 'Новый код через ' + waiting + ' с' : checking ? 'Отправить ещё раз' : 'Войти через Telegram';
+    sendLabel.textContent = waiting ? 'Новый код через ' + waiting + ' с' : checking ? 'Отправить ещё раз' : telegramAction;
     submit.disabled = busy;
     submit.textContent = 'Войти';
     if (challenge || waiting) timer = setTimeout(render,1000);
@@ -70,6 +70,8 @@ export function setupLogin(enterApp, reconnect) {
     credentials.reset();
     settings.open = false;
     settings.hidden = true;
+    byId('profile').after(settings);
+    later.hidden = true;
     settingsFeedback.textContent = '';
     if (provider === 'telegram') {
       let pending;
@@ -96,8 +98,15 @@ export function setupLogin(enterApp, reconnect) {
     byId('credentials-help').textContent = credentials.hidden
       ? 'Чтобы сменить логин или пароль, войдите через Telegram.'
       : currentName ? 'При смене пароля другие сеансы входа по паролю завершатся.'
-      : 'Задайте данные для входа без Telegram. Ваши операции останутся в этом же профиле.';
+      : 'Вы вошли через Telegram. Задайте логин и пароль для входа без кода или сделайте это позже.';
   }
+
+  later.onclick = () => {
+    credentials.reset();
+    settingsFeedback.textContent = '';
+    settings.open = false;
+    later.hidden = true;
+  };
 
   credentials.onsubmit = async event => {
     event.preventDefault();
@@ -110,7 +119,9 @@ export function setupLogin(enterApp, reconnect) {
       fields.confirm.focus();
       return;
     }
+    const canSkip = !later.hidden;
     button.disabled = true;
+    later.hidden = true;
     settingsFeedback.textContent = '';
     try {
       const response = await fetch('/api/session/credentials', {
@@ -136,7 +147,10 @@ export function setupLogin(enterApp, reconnect) {
       settingsFeedback.textContent = 'Сохранено. Теперь можно войти по логину и паролю или через Telegram.';
     } catch {
       settingsFeedback.textContent = 'Не удалось сохранить. Проверьте подключение и повторите попытку.';
-    } finally { button.disabled = false; }
+    } finally {
+      button.disabled = false;
+      if (canSkip && !settings.hidden && settingsFeedback.dataset.error === 'true') later.hidden = false;
+    }
   };
 
   async function post(url, payload) {
@@ -217,7 +231,7 @@ export function setupLogin(enterApp, reconnect) {
         : {challengeId:challenge?.challengeId,code:code.value});
       if (!result) return;
       if (!result.authenticated || !(result.expiresAt > Date.now())) throw new Error('Invalid session');
-      await enterApp(result.expiresAt,false,result);
+      await enterApp(result);
     } catch {
       notice('Не удалось войти. Проверьте подключение и повторите попытку.',true);
     } finally {
