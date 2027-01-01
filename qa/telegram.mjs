@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { mock } from 'node:test';
 import { withBrowser, withServer } from './runtime.mjs';
 
 let code, sends = 0;
 const telegram = {ownerId:'777', async sendCode(value) { code = value; sends++; }};
+// Advance only the test server's clock between two successful Telegram logins.
+mock.timers.enable({apis:['Date'],now:Date.now()});
 
 await withBrowser(browser => withServer(async (origin,server) => {
   const page = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ru-RU'});
@@ -11,6 +14,7 @@ await withBrowser(browser => withServer(async (origin,server) => {
   page.on('pageerror',err=>errors.push(err.message));
   page.setDefaultTimeout(7500);
   const get = path=>page.evaluate(async path=>(await fetch(path)).status,path);
+  const telegramLink = page.getByRole('button',{name:'Зарегистрироваться или войти через Telegram'});
   try {
     await page.goto(origin+'/#history');
     await page.waitForSelector('#send-code');
@@ -23,7 +27,7 @@ await withBrowser(browser => withServer(async (origin,server) => {
     const secret = randomBytes(20).toString('hex');
     await page.fill('#owner-username','Владелец');
     await page.fill('#owner-password',secret);
-    await page.click('#send-code');
+    await telegramLink.click();
     await page.waitForSelector('#login-code');
     assert.equal(await page.isVisible('#owner-password'),false);
     assert.match(code,/^\d{6}$/);
@@ -37,7 +41,7 @@ await withBrowser(browser => withServer(async (origin,server) => {
     assert.equal(await page.isEnabled('#send-code'),true);
     await page.reload();
     await page.waitForSelector('#send-code:enabled');
-    await page.click('#send-code');
+    await telegramLink.click();
     await page.waitForSelector('#login-code');
     assert.equal(await page.inputValue('#login-code'),'');
     assert.equal(sends,2);
@@ -53,7 +57,14 @@ await withBrowser(browser => withServer(async (origin,server) => {
     assert.equal(await get('/api/expenses'),401);
     await page.fill('#login-code',code.slice(0,3)+' '+code.slice(3));
     await page.click('#login-submit');
+    await page.waitForSelector('#credentials-panel[open] #credentials-form');
+    assert.equal(await page.isVisible('#credentials-later'),true);
+    await page.fill('#credentials-form [name=password]',secret);
+    await page.click('#credentials-later');
     await page.waitForSelector('#history-screen');
+    assert.equal(await page.inputValue('#credentials-form [name=password]'),'');
+    assert.equal(await page.isVisible('#login-screen'),false);
+    console.log('ok registration through Telegram, optional password and return to history');
     assert.equal(await get('/api/expenses'),200);
     assert.match(await page.textContent('#session-note'),/Telegram/);
     assert.equal(await page.evaluate(()=>sessionStorage.getItem('finance.telegram.pending')),null);
@@ -99,7 +110,9 @@ await withBrowser(browser => withServer(async (origin,server) => {
     await page.waitForSelector('#credentials-feedback[data-error=false]');
     assert.equal(await page.inputValue('#credentials-form [name=password]'),'');
     await page.click('#sign-out');
-    await page.waitForSelector('#send-code');
+    await telegramLink.waitFor();
+    assert.equal(await page.textContent('#login-feedback'),'');
+    assert.equal(await telegramLink.count(),1);
     assert.equal(await page.isVisible('#app-content'),false);
     assert.equal(await get('/api/planning'),401);
     assert.equal(await page.evaluate(()=>localStorage.getItem('finance-offline-session-expiry')),null);
@@ -129,8 +142,22 @@ await withBrowser(browser => withServer(async (origin,server) => {
     assert.equal(await page.evaluate(secret=>JSON.stringify([localStorage,sessionStorage]).includes(secret),secret),false);
     console.log('ok profile setup, username, password and shared history without another OTP');
     await page.click('#sign-out');
-    await page.waitForSelector('#send-code');
+    await telegramLink.waitFor();
+    mock.timers.tick(61_000);
+    await telegramLink.click();
+    await page.waitForSelector('#login-code');
+    await page.fill('#login-code',code);
+    await page.click('#login-submit');
+    await page.waitForSelector('#settings-screen');
+    assert.equal(await page.locator('#credentials-panel').evaluate(panel=>panel.open),false);
+    assert.equal(await page.isVisible('#credentials-later'),false);
+    assert.equal(await page.locator('#expenses tr').count(),1);
+    assert.equal(sends,3);
+    console.log('ok same Telegram action signs a registered owner in without setup');
+    await page.click('#sign-out');
+    await telegramLink.waitFor();
+    assert.equal(await page.textContent('#login-feedback'),'');
     assert.deepEqual(errors,[]);
     console.log('ok logout, no offline authorization after logout');
   } finally {await page.close();}
-},{telegram}));
+},{telegram})).finally(()=>mock.timers.reset());

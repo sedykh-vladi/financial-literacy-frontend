@@ -8,7 +8,7 @@ import { SessionRequiredError, syncExpenses, syncTag } from './sync.js';
 const content = document.querySelector('#app-content');
 const nav = document.querySelector('.app-nav');
 const loginScreen = document.querySelector('#login-screen');
-const login = setupLogin(grantAccess, restoreAccess);
+const login = setupLogin(completeLogin, restoreAccess);
 let loginProvider;
 const signOut = document.querySelector('#sign-out');
 const form = document.querySelector('#expense-form');
@@ -1011,6 +1011,20 @@ function lockAccess(message = '') {
   login.open(loginProvider, message);
 }
 
+async function completeLogin(session) {
+  await grantAccess(session.expiresAt, false, session);
+  if (!accessGranted || session.method !== 'telegram' || session.username) return;
+  const later = document.getElementById('credentials-later');
+  later.hash = currentScreen === 'settings' ? 'expenses' : currentScreen;
+  later.hidden = false;
+  navigateTo('settings');
+  const panel = document.getElementById('credentials-panel');
+  document.getElementById('profile').before(panel);
+  panel.open = true;
+  window.scrollTo(0, 0);
+  panel.querySelector('summary').focus({preventScroll:true});
+}
+
 async function grantAccess(expiresAt, demo = false, session = {}) {
   accessGranted = true;
   expiresOnDevice = expiresAt ?? 0;
@@ -1077,7 +1091,7 @@ signOut.addEventListener('click', async () => {
   try {
     const response = await fetch('/api/session', { method: 'DELETE', signal: AbortSignal.timeout(10_000) });
     if (!response.ok) throw new Error('Logout failed');
-    lockAccess('Вы вышли из аккаунта.');
+    lockAccess();
   } catch {
     offlineStatus.textContent = 'Для выхода подключитесь к интернету и попробуйте снова.';
   } finally {
