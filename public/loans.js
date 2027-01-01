@@ -15,7 +15,19 @@ export function setupLoans(scheduleSync) {
   const feedback = section.querySelector('#loan-feedback');
   let previousView;
   const createPanel = section.querySelector('#loan-create');
+  function previewPayment() {
+    const balance = Number(choices.selectedOptions[0]?.dataset.balance);
+    const amount = parseRubles(payment.elements.amount.value);
+    const raw = payment.elements.interest.value.trim();
+    const interest = !raw || /^0(?:[.,]0{1,2})?$/.test(raw) ? 0 : parseRubles(raw);
+    const after = balance - amount + interest;
+    section.querySelector('#after-payment').textContent = !amount || !balance ? '' :
+      interest === null || interest > amount || after < 0 ? 'Проверьте сумму и проценты' :
+      after ? 'Останется выплатить ' + money(after) : 'Долг будет погашен';
+  }
+  payment.addEventListener('input',previewPayment);
   const updateDebt = () => {
+    previewPayment();
     const balance = Number(choices.selectedOptions[0]?.dataset.balance);
     section.querySelector('#debt').textContent = balance ? 'Остаток ' + money(balance) : '';
   };
@@ -27,6 +39,7 @@ export function setupLoans(scheduleSync) {
     const balance = Number(choices.selectedOptions[0]?.dataset.balance);
     const interest = parseRubles(payment.elements.interest.value) || 0;
     payment.elements.amount.value = ((balance + interest)/100).toFixed(2).replace('.',',');
+    previewPayment();
   };
 
   function today() {
@@ -58,7 +71,12 @@ export function setupLoans(scheduleSync) {
       initial.textContent = `На ${dateLabel(loan.date)}: ${money(loan.amount)}${statuses[loan.status]}`;
       const remaining = document.createElement('strong');
       remaining.textContent = balance === 0 ? 'Кредит погашен' : `Остаток долга: ${money(balance)}`;
-      card.append(title, initial, remaining);
+      const progress = document.createElement('progress');
+      progress.max = loan.amount;
+      progress.value = loan.amount - balance;
+      progress.setAttribute('aria-label','Погашено основного долга · ' + loan.name);
+      progress.setAttribute('aria-valuetext',money(loan.amount-balance) + ' из ' + money(loan.amount));
+      card.append(title, initial, remaining, progress);
       for (const row of payments) {
         const line = document.createElement('p');
         line.textContent = `${dateLabel(row.date)} · Выплата ${money(row.amount)}${row.interest ? ', проценты ' + money(row.interest) : ''}${statuses[row.status]}`;
@@ -89,14 +107,19 @@ export function setupLoans(scheduleSync) {
       const amount = parseRubles(fields.amount.value);
       const date = fields.date.value;
       const entry = { id: crypto.randomUUID(), amount, date, loanId: null, interest: 0, name: null, status: 'pending' };
-      if (!amount) { feedback.textContent = 'Введите положительную сумму в рублях.'; return; }
+      if (!amount) { fields.amount.focus(); feedback.textContent = 'Введите положительную сумму в рублях.'; return; }
       if (form === payment) {
         const rawInterest = fields.interest.value.trim();
         entry.interest = /^0(?:[.,]0{1,2})?$/.test(rawInterest) || !rawInterest ? 0 : parseRubles(rawInterest);
         const option = choices.selectedOptions[0];
         if (!option || entry.interest === null || entry.interest > amount || date < option.dataset.start ||
             amount - entry.interest > Number(option.dataset.balance)) {
-          feedback.textContent = 'Проверьте дату выплаты, проценты и остаток долга.';
+          const invalidInterest = entry.interest === null || entry.interest > amount;
+          const badDate = option && date < option.dataset.start;
+          feedback.textContent = !option ? 'Выберите кредит.' : invalidInterest ? 'Проценты не могут превышать выплату.' :
+            badDate ? 'Дата выплаты раньше начального остатка.' : 'Сумма без процентов превышает долг.';
+          if (invalidInterest || badDate) payment.querySelector('details').open = true;
+          (invalidInterest ? fields.interest : badDate ? fields.date : fields.amount).focus();
           return;
         }
         entry.loanId = option.value;

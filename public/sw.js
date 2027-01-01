@@ -1,9 +1,10 @@
 import { syncExpenses, syncTag } from './sync.js';
+import { phoneProtection } from './vault.js';
 
 // Increment when changing a cached asset. The next worker switches the whole shell together.
-const shellCache = 'finance-shell-v25';
+const shellCache = 'finance-shell-v43';
 const shell = [
-  '/', '/app.css', '/app.js', '/expense.js', '/storage.js', '/sync.js', '/loans.js', '/planning.js',
+  '/', '/app.css', '/app.js', '/login.js', '/expense.js', '/storage.js', '/vault.js', '/phone-lock.js', '/sync.js', '/loans.js', '/planning.js',
   '/manifest.webmanifest', '/icon-192.png', '/icon-512.png',
 ];
 
@@ -39,6 +40,7 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('sync', (event) => {
   if (event.tag !== syncTag) return;
   event.waitUntil((async () => {
+    if (await phoneProtection()) return; // The decryption key exists only in an unlocked page.
     try {
       await syncExpenses();
     } finally {
