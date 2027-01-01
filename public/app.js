@@ -90,6 +90,7 @@ const statusLabels = {
 };
 const offlineAccessKey = 'finance-offline-session-expiry';
 const offlineProviderKey = 'finance-offline-login-provider';
+const offlineMethodKey = 'finance-offline-login-method';
 const offlineLocalKey = 'finance-offline-local';
 const offlineDemoKey = 'finance-offline-demo';
 const localDevelopment = location.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -993,6 +994,7 @@ function lockAccess(message = '') {
   localStorage.removeItem(offlineLocalKey);
   localStorage.removeItem(offlineAccessKey);
   localStorage.removeItem(offlineProviderKey);
+  localStorage.removeItem(offlineMethodKey);
   localStorage.removeItem(offlineDemoKey);
   content.hidden = true;
   nav.hidden = true;
@@ -1009,15 +1011,18 @@ function lockAccess(message = '') {
   login.open(loginProvider, message);
 }
 
-async function grantAccess(expiresAt, demo = false) {
+async function grantAccess(expiresAt, demo = false, session = {}) {
   accessGranted = true;
   expiresOnDevice = expiresAt ?? 0;
+  const method = session.method || loginProvider;
   if (expiresAt) {
     localStorage.setItem(offlineAccessKey, String(expiresAt));
     localStorage.setItem(offlineProviderKey, loginProvider);
+    localStorage.setItem(offlineMethodKey, method);
   } else {
     localStorage.removeItem(offlineAccessKey);
     localStorage.removeItem(offlineProviderKey);
+    localStorage.removeItem(offlineMethodKey);
   }
   if (demo) localStorage.setItem(offlineDemoKey, '1');
   else localStorage.removeItem(offlineDemoKey);
@@ -1029,7 +1034,7 @@ async function grantAccess(expiresAt, demo = false) {
   if (!accessGranted) return;
   autofillCategories();
   save.disabled = false;
-  login.close();
+  login.close({method, username:session.username, provider:loginProvider});
   content.hidden = false;
   nav.hidden = false;
   document.getElementById('profile-link').hidden = false;
@@ -1037,8 +1042,8 @@ async function grantAccess(expiresAt, demo = false) {
   const sessionNote = document.getElementById('session-note');
   sessionNote.hidden = !expiresAt;
   if (expiresAt) {
-    const method = loginProvider === 'telegram' ? 'Вход через Telegram' : 'Сессия владельца';
-    sessionNote.textContent = method + ' · до ' + new Date(expiresAt).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
+    const label = method === 'telegram' ? 'Вход через Telegram' : 'Вход по паролю';
+    sessionNote.textContent = label + ' · до ' + new Date(expiresAt).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
   }
   demoStatus.hidden = !demo;
 }
@@ -1055,7 +1060,7 @@ async function restoreAccess() {
     const cachedExpiry = Number(localStorage.getItem(offlineAccessKey));
     if (cachedExpiry > Date.now()) {
       loginProvider = localStorage.getItem(offlineProviderKey) === 'telegram' ? 'telegram' : 'password';
-      return grantAccess(cachedExpiry);
+      return grantAccess(cachedExpiry,false,{method:localStorage.getItem(offlineMethodKey)});
     }
     lockAccess('Для первого входа подключитесь к интернету.');
     return;
@@ -1063,7 +1068,7 @@ async function restoreAccess() {
   loginProvider = session.required ? (session.provider === 'telegram' ? 'telegram' : 'password') : undefined;
   if (localDevelopment && session.authenticated && !session.required && !session.demo) return grantAccess();
   if (session.demo === true && !session.required && session.authenticated) return grantAccess(undefined, true);
-  if (session.required && session.authenticated && session.expiresAt > Date.now()) return grantAccess(session.expiresAt);
+  if (session.required && session.authenticated && session.expiresAt > Date.now()) return grantAccess(session.expiresAt,false,session);
   lockAccess();
 }
 
