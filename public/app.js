@@ -1,3 +1,4 @@
+import { setupLogin } from './login.js';
 import { setupPlanning, drawTrend, exportHistory, options } from './planning.js';
 import { setupLoans } from './loans.js';
 import { categories, entryAmount, incomeCategories, maxCommentLength, parseRubles, searchTransactions, splitAmount, subcategories, suggestCategory, suggestSubcategory, validExpense } from './expense.js';
@@ -7,8 +8,8 @@ import { SessionRequiredError, syncExpenses, syncTag } from './sync.js';
 const content = document.querySelector('#app-content');
 const nav = document.querySelector('.app-nav');
 const loginScreen = document.querySelector('#login-screen');
-const loginForm = document.querySelector('#login-form');
-const loginFeedback = document.querySelector('#login-feedback');
+const login = setupLogin(grantAccess, restoreAccess);
+let loginProvider;
 const signOut = document.querySelector('#sign-out');
 const form = document.querySelector('#expense-form');
 const { amount, category, subcategory, date, time, comment } = form.elements;
@@ -88,6 +89,8 @@ const statusLabels = {
   rejected: 'Ошибка отправки',
 };
 const offlineAccessKey = 'finance-offline-session-expiry';
+const offlineProviderKey = 'finance-offline-login-provider';
+const offlineLocalKey = 'finance-offline-local';
 const offlineDemoKey = 'finance-offline-demo';
 const localDevelopment = location.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(location.hostname);
 const dismissals = new WeakMap();
@@ -987,7 +990,9 @@ function lockAccess(message = '') {
   syncing?.abort();
   clearTimeout(reconnectTimer);
   expiresOnDevice = 0;
+  localStorage.removeItem(offlineLocalKey);
   localStorage.removeItem(offlineAccessKey);
+  localStorage.removeItem(offlineProviderKey);
   localStorage.removeItem(offlineDemoKey);
   content.hidden = true;
   nav.hidden = true;
@@ -1001,8 +1006,7 @@ function lockAccess(message = '') {
   resetForm();
   setFeedback(feedback, '');
   setFeedback(historyFeedback, '');
-  loginScreen.hidden = false;
-  setFeedback(loginFeedback, message);
+  login.open(loginProvider, message);
 }
 
 async function grantAccess(expiresAt, demo = false) {
@@ -1010,71 +1014,58 @@ async function grantAccess(expiresAt, demo = false) {
   expiresOnDevice = expiresAt ?? 0;
   if (expiresAt) {
     localStorage.setItem(offlineAccessKey, String(expiresAt));
-    localStorage.removeItem(offlineDemoKey);
-  }
-  if (demo) {
-    localStorage.setItem(offlineDemoKey, '1');
+    localStorage.setItem(offlineProviderKey, loginProvider);
+  } else {
     localStorage.removeItem(offlineAccessKey);
+    localStorage.removeItem(offlineProviderKey);
   }
-  loginScreen.hidden = true;
+  if (demo) localStorage.setItem(offlineDemoKey, '1');
+  else localStorage.removeItem(offlineDemoKey);
+  if (localDevelopment && !expiresAt && !demo) localStorage.setItem(offlineLocalKey, '1');
+  else localStorage.removeItem(offlineLocalKey);
+  // Start the server refresh alongside the local read. Only IndexedDB gates the first render.
+  scheduleSync();
+  await showExpenses().catch(reportReadError);
+  if (!accessGranted) return;
+  autofillCategories();
+  save.disabled = false;
+  login.close();
   content.hidden = false;
   nav.hidden = false;
   document.getElementById('profile-link').hidden = false;
   signOut.hidden = !expiresAt;
+  const sessionNote = document.getElementById('session-note');
+  sessionNote.hidden = !expiresAt;
+  if (expiresAt) {
+    const method = loginProvider === 'telegram' ? 'Вход через Telegram' : 'Сессия владельца';
+    sessionNote.textContent = method + ' · до ' + new Date(expiresAt).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
+  }
   demoStatus.hidden = !demo;
-
-  await showExpenses();
-  if (!accessGranted) return;
-  autofillCategories();
-  save.disabled = false;
-  scheduleSync();
 }
 
 async function restoreAccess() {
-  if (localDevelopment) return grantAccess();
-  const cachedExpiry = Number(localStorage.getItem(offlineAccessKey));
-  const cachedDemo = localStorage.getItem(offlineDemoKey) === '1';
   let session;
   try {
     const response = await fetch('/api/session', { signal: AbortSignal.timeout(3500) });
     if (!response.ok) throw new Error('Session status is unavailable');
     session = await response.json();
   } catch {
-    if (cachedDemo) return grantAccess(undefined, true);
-    if (cachedExpiry > Date.now()) return grantAccess(cachedExpiry);
+    if (localDevelopment && localStorage.getItem(offlineLocalKey) === '1') return grantAccess();
+    if (localStorage.getItem(offlineDemoKey) === '1') return grantAccess(undefined, true);
+    const cachedExpiry = Number(localStorage.getItem(offlineAccessKey));
+    if (cachedExpiry > Date.now()) {
+      loginProvider = localStorage.getItem(offlineProviderKey) === 'telegram' ? 'telegram' : 'password';
+      return grantAccess(cachedExpiry);
+    }
     lockAccess('Для первого входа подключитесь к интернету.');
     return;
   }
+  loginProvider = session.required ? (session.provider === 'telegram' ? 'telegram' : 'password') : undefined;
+  if (localDevelopment && session.authenticated && !session.required && !session.demo) return grantAccess();
   if (session.demo === true && !session.required && session.authenticated) return grantAccess(undefined, true);
   if (session.required && session.authenticated && session.expiresAt > Date.now()) return grantAccess(session.expiresAt);
   lockAccess();
 }
-
-loginForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const submit = loginForm.querySelector('button');
-  submit.disabled = true;
-  setFeedback(loginFeedback, '');
-  try {
-    const response = await fetch('/api/session', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: loginForm.elements.password.value }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (response.status === 401) return setFeedback(loginFeedback, 'Неверный пароль.', true);
-    if (response.status === 429) return setFeedback(loginFeedback, 'Подождите минуту и попробуйте снова.', true);
-    if (!response.ok) throw new Error('Login failed');
-    const { expiresAt } = await response.json();
-    if (!(expiresAt > Date.now())) throw new Error('Invalid session expiry');
-    loginForm.reset();
-    await grantAccess(expiresAt);
-  } catch {
-    setFeedback(loginFeedback, 'Не удалось войти. Проверьте подключение и повторите попытку.', true);
-  } finally {
-    submit.disabled = false;
-  }
-});
 
 signOut.addEventListener('click', async () => {
   signOut.disabled = true;
@@ -1341,7 +1332,8 @@ document.querySelector('#delete-transaction').addEventListener('click', async ev
 
 window.addEventListener('online', () => {
   showConnection();
-  void requestSync();
+  if (!accessGranted) void restoreAccess().catch(reportReadError);
+  else void requestSync();
 });
 window.addEventListener('offline', () => {
   showConnection();
@@ -1353,18 +1345,23 @@ function pauseSync() {
   syncing?.abort();
 }
 window.addEventListener('pagehide', pauseSync);
+function checkSession() {
+  if (expiresOnDevice && (expiresOnDevice <= Date.now() || !localStorage.getItem(offlineAccessKey))) {
+    lockAccess('Войдите снова, чтобы продолжить.');
+  }
+  return accessGranted;
+}
 window.addEventListener('pageshow', (event) => {
-  if (event.persisted) void requestSync();
+  if (event.persisted && checkSession()) void requestSync();
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) {
+  if (!document.hidden && checkSession()) {
     autofillMoment(true);
     void requestSync();
   }
 });
 setInterval(() => {
-  if (document.hidden) return;
-  if (expiresOnDevice && expiresOnDevice <= Date.now()) lockAccess('Срок входа истёк. Войдите снова.');
+  if (document.hidden || !checkSession()) return;
   autofillMoment(true);
   if (!syncing && !syncFailed) void requestSync();
 }, 10_000);
