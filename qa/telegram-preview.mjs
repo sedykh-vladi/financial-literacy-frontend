@@ -8,7 +8,7 @@ let message = '';
 let clear;
 const app = createApp(':memory:', {
   publicDir,
-  telegram: {ownerId:'preview', async sendCode(value) {
+  telegram: {ownerId:'preview', matchesUsername:name=>name==='preview', async sendCode(value) {
     clearTimeout(clear);
     message = value;
     clear = setTimeout(()=>{message='';},300000);
@@ -51,7 +51,7 @@ iframe{display:block;width:100%;height:100%;border:0;background:#f4f6fb}
 @media(max-width:640px){header{flex-wrap:wrap;padding:9px 16px}aside{width:100%;justify-content:space-between}}
 </style></head>
 <body><header><div><strong>Локальная проверка входа</strong>
-<p>Здесь появится код вместо сообщения в Telegram. Данные тестовые.</p></div>
+<p>Введите @preview. Здесь появится тестовый код вместо сообщения в Telegram.</p></div>
 <aside><output aria-label="Тестовый код">— — — — — —</output><button hidden>Скопировать</button></aside></header>
 <iframe title="Мои финансы" src="http://127.0.0.1:3013/"></iframe>
 <script>

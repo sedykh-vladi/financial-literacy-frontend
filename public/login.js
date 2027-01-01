@@ -15,13 +15,14 @@ export function setupLogin(enterApp, reconnect) {
   const telegramAction = sendLabel.textContent;
   const back = byId('login-back');
   const code = byId('login-code');
+  const telegramName = byId('telegram-username');
   const username = byId('owner-username');
   const password = byId('owner-password');
   const settings = byId('credentials-panel');
   const credentials = byId('credentials-form');
   const settingsFeedback = byId('credentials-feedback');
   const later = byId('credentials-later');
-  let provider, challenge, timer, busy = false;
+  let provider, challenge, timer, busy = false, telegramOpen = false;
   let retryAt = 0;
 
   function notice(text, error = false) {
@@ -45,26 +46,31 @@ export function setupLogin(enterApp, reconnect) {
     }
     const waiting = Math.max(0, Math.ceil((retryAt-now)/1000));
     const checking = telegram && Boolean(challenge) && !challenge.restart;
-    back.hidden = !checking;
+    const naming = telegramOpen && !checking;
+    const menu = telegram && !telegramOpen;
+    back.hidden = !telegramOpen;
     back.disabled = busy;
-    title.textContent = checking ? 'Введите код' : 'Вход';
-    intro.hidden = telegram && !checking;
+    title.textContent = checking ? 'Введите код' : naming ? 'Вход через Telegram' : 'Вход';
+    intro.hidden = menu;
     intro.textContent = checking ? 'Отправили код в личный чат с ботом «Мои финансы». Он действует 5 минут.'
+      : naming ? 'Бот отправит код в личный чат. Имя можно указать с @ или без него.'
       : provider ? 'Введите пароль владельца, чтобы открыть журнал.' : 'Для первого входа нужно подключение к серверу.';
     byId('telegram-symbol').toggleAttribute('hidden',checking);
-    register.hidden = byId('login-divider').hidden = !telegram || checking;
+    register.hidden = byId('login-divider').hidden = !menu;
     form.hidden = !provider;
-    username.disabled = username.parentElement.hidden = !telegram || checking;
-    password.disabled = password.parentElement.hidden = !provider || checking;
+    username.disabled = username.parentElement.hidden = !menu;
+    password.disabled = password.parentElement.hidden = !provider || telegramOpen;
+    telegramName.disabled = telegramName.parentElement.hidden = !naming;
     code.disabled = code.parentElement.hidden = !checking;
     byId('login-retry').hidden = Boolean(provider);
-    send.hidden = !telegram;
+    send.hidden = !telegram || naming;
     send.classList.toggle('cancel-edit',checking);
     send.disabled = busy || waiting > 0;
     register.setAttribute('aria-disabled',String(send.disabled));
-    sendLabel.textContent = waiting ? 'Новый код через ' + waiting + ' с' : checking ? 'Отправить ещё раз' : telegramAction;
-    submit.disabled = busy;
-    submit.textContent = 'Войти';
+    const countdown = 'Новый код через ' + waiting + ' с';
+    sendLabel.textContent = waiting ? countdown : checking ? 'Отправить ещё раз' : telegramAction;
+    submit.disabled = busy || (naming && (!telegramName.value.trim() || waiting > 0));
+    submit.textContent = naming ? (waiting ? countdown : 'Получить код') : 'Войти';
     if (challenge || waiting) timer = setTimeout(render,1000);
   }
 
@@ -85,6 +91,7 @@ export function setupLogin(enterApp, reconnect) {
         retryAt = Math.max(retryAt, pending.retryAt || 0);
       } else forgetChallenge();
     } else forgetChallenge();
+    telegramOpen = Boolean(challenge && !challenge.restart);
     panel.hidden = false;
     notice(message);
     render();
@@ -160,7 +167,7 @@ export function setupLogin(enterApp, reconnect) {
   async function post(url, payload) {
     const response = await fetch(url, {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(payload), signal:AbortSignal.timeout(10000),
+      body:JSON.stringify(payload), signal:AbortSignal.timeout(url === '/api/session/telegram' ? 18000 : 10000),
     });
     const data = await response.json();
     if (response.status === 429) {
@@ -176,6 +183,11 @@ export function setupLogin(enterApp, reconnect) {
       notice('Код уже использован или истёк. Запросите новый.',true);
       return;
     }
+    if (data.error === 'invalid_telegram_username') {
+      showTelegramName();
+      notice('Проверьте имя пользователя в настройках Telegram и попробуйте снова.',true);
+      return;
+    }
     if (response.status === 401) {
       notice(payload.code !== undefined ? 'Неверный код. Проверьте цифры в Telegram.' : 'Неверный логин или пароль.',true);
       (payload.code !== undefined ? code : password).select();
@@ -185,12 +197,25 @@ export function setupLogin(enterApp, reconnect) {
     return data;
   }
 
-  back.onclick = () => {
-    if (busy || !challenge) return;
-    retryAt = 0;
-    challenge = {...challenge, restart:true, retryAt};
-    sessionStorage.setItem(pendingKey,JSON.stringify(challenge));
+  function showTelegramName() {
+    if (challenge && !challenge.restart) {
+      retryAt = 0;
+      challenge = {...challenge, restart:true, retryAt};
+      sessionStorage.setItem(pendingKey,JSON.stringify(challenge));
+    }
+    telegramOpen = true;
+    password.value = '';
     code.value = '';
+    notice('');
+    render();
+    telegramName.focus();
+  }
+
+  back.onclick = () => {
+    if (busy) return;
+    if (!code.disabled) return showTelegramName();
+    telegramOpen = false;
+    telegramName.value = '';
     notice('');
     render();
     send.focus();
@@ -209,13 +234,29 @@ export function setupLogin(enterApp, reconnect) {
     send.click();
   };
 
-  send.onclick = async () => {
+  send.onclick = () => {
     if (busy || send.disabled || send.hidden) return;
+    if (code.disabled || !telegramName.value) return showTelegramName();
+    return requestCode();
+  };
+
+  telegramName.oninput = () => {
+    notice('');
+    submit.disabled = busy || !telegramName.value.trim() || retryAt > Date.now();
+  };
+
+  async function requestCode() {
+    const name = telegramName.value.trim();
+    if (!/^@?[a-zA-Z0-9_]{1,32}$/.test(name)) {
+      notice('Используйте латинские буквы, цифры и знак подчёркивания.',true);
+      telegramName.focus();
+      return;
+    }
     beginRequest();
-    sendLabel.textContent = 'Отправляем…';
-    password.value = '';
+    telegramName.readOnly = true;
+    (code.disabled ? submit : sendLabel).textContent = 'Отправляем…';
     try {
-      const result = await post('/api/session/telegram',{challengeId:challenge?.challengeId,restart:challenge?.restart});
+      const result = await post('/api/session/telegram',{username:name,challengeId:challenge?.challengeId,restart:challenge?.restart});
       if (!result) return;
       if (!/^[\w-]{43}$/.test(result.challengeId) || !(result.expiresAt > Date.now())) throw new Error('Invalid challenge');
       retryAt = Date.now() + result.retryAfter*1000;
@@ -226,14 +267,16 @@ export function setupLogin(enterApp, reconnect) {
       notice('Не удалось отправить код. Проверьте подключение и повторите попытку.',true);
     } finally {
       busy = false;
+      telegramName.readOnly = false;
       render();
       if (!code.disabled) code.focus();
     }
-  };
+  }
 
   form.onsubmit = async event => {
     event.preventDefault();
-    if (busy || form.hidden) return;
+    if (busy || form.hidden || submit.disabled) return;
+    if (!telegramName.disabled) return requestCode();
     beginRequest();
     submit.textContent = 'Проверяем…';
     try {
