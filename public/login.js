@@ -22,6 +22,10 @@ export function setupLogin(enterApp, reconnect) {
   const credentials = byId('credentials-form');
   const settingsFeedback = byId('credentials-feedback');
   const later = byId('credentials-later');
+  const resend = byId('credentials-resend');
+  const saveCredentials = credentials.querySelector('[type=submit]');
+  const proof = credentials.elements.proof;
+  let confirmation, confirmationTimer, saving;
   let provider, challenge, timer, busy = false, telegramOpen = false;
   let retryAt = 0;
 
@@ -78,6 +82,7 @@ export function setupLogin(enterApp, reconnect) {
     provider = method;
     form.reset();
     credentials.reset();
+    resetProof();
     settings.open = false;
     settings.hidden = true;
     byId('profile').after(settings);
@@ -108,38 +113,88 @@ export function setupLogin(enterApp, reconnect) {
     credentials.elements.username.value = currentName ?? '';
     byId('credentials-help').textContent = credentials.hidden
       ? 'Чтобы сменить логин или пароль, войдите через Telegram.'
-      : currentName ? 'При смене пароля другие сеансы входа по паролю завершатся.'
-      : 'Вы вошли через Telegram. Задайте логин и пароль для входа без кода или сделайте это позже.';
+      : currentName ? 'Подтвердите изменения новым кодом из Telegram. Сеансы входа по паролю завершатся.'
+      : 'Для входа без кода задайте логин и пароль. Подтвердите их отдельным кодом из Telegram.';
   }
+
+  function resetProof() {
+    clearTimeout(confirmationTimer);
+    confirmation = undefined;
+    proof.value = '';
+    proof.disabled = proof.parentElement.hidden = resend.hidden = true;
+    saveCredentials.textContent = 'Получить код подтверждения';
+  }
+
+  function refreshProof() {
+    clearTimeout(confirmationTimer);
+    if (!confirmation) return;
+    if (Date.now() >= confirmation.expiresAt) {
+      resetProof();
+      settingsFeedback.dataset.error = 'true';
+      settingsFeedback.textContent = 'Срок действия кода истёк. Запросите новый.';
+      return;
+    }
+    const seconds = Math.ceil((confirmation.retryAt - Date.now())/1000);
+    resend.disabled = seconds > 0;
+    resend.textContent = seconds > 0 ? 'Новый код через ' + seconds + ' с' : 'Отправить ещё раз';
+    confirmationTimer = setTimeout(refreshProof,1000);
+  }
+
+  proof.oninput = () => { proof.value = proof.value.replace(/\D/g,'').slice(0,6); };
+  resend.onclick = () => { if (!saving && !resend.disabled) saveSettings(true); };
 
   later.onclick = () => {
     credentials.reset();
+    resetProof();
     settingsFeedback.textContent = '';
     settings.open = false;
     later.hidden = true;
   };
 
-  credentials.onsubmit = async event => {
+  credentials.onsubmit = event => {
     event.preventDefault();
+    return saveSettings(!confirmation);
+  };
+
+  async function saveSettings(requestCode) {
     const fields = credentials.elements;
-    const button = credentials.querySelector('button');
-    if (credentials.hidden || button.disabled) return;
+    if (settings.hidden || credentials.hidden || saving) return;
     settingsFeedback.dataset.error = 'true';
+    if (!fields.username.value.trim()) {
+      settingsFeedback.textContent = 'Введите логин.';
+      fields.username.focus();
+      return;
+    }
     if (fields.password.value !== fields.confirm.value) {
       settingsFeedback.textContent = 'Пароли не совпадают.';
       fields.confirm.focus();
       return;
     }
     const canSkip = !later.hidden;
-    button.disabled = true;
+    saving = saveCredentials.disabled = resend.disabled = true;
+    clearTimeout(confirmationTimer);
     later.hidden = true;
-    settingsFeedback.textContent = '';
+    settingsFeedback.textContent = requestCode ? 'Отправляем код…' : 'Проверяем код…';
     try {
       const response = await fetch('/api/session/credentials', {
-        method:'PUT', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({username:fields.username.value.trim(),password:fields.password.value}),
+        method:requestCode ? 'POST' : 'PUT', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(requestCode ? {} : {username:fields.username.value.trim(),password:fields.password.value,
+          challengeId:confirmation.challengeId,code:proof.value}),
         signal:AbortSignal.timeout(10000),
       });
+      const data = await response.json();
+      if (settings.hidden) return;
+      if (data.error === 'invalid_code') {
+        settingsFeedback.textContent = 'Неверный код. Проверьте сообщение об изменении логина и пароля.';
+        proof.select();
+        return;
+      }
+      if (response.status === 410 || response.status === 429) {
+        if (response.status === 410 || !requestCode) resetProof();
+        settingsFeedback.textContent = response.status === 410 ? 'Код недействителен. Запросите новый.'
+          : 'Повторите через ' + (data.retryAfter || 60) + ' с.';
+        return;
+      }
       if (response.status === 401 || response.status === 403) {
         settingsFeedback.textContent = 'Для изменения данных войдите через Telegram.';
         return;
@@ -149,20 +204,30 @@ export function setupLogin(enterApp, reconnect) {
         return;
       }
       if (!response.ok) throw new Error('Credential update failed');
-      const data = await response.json();
-      if (settings.hidden) return;
+      if (requestCode) {
+        confirmation = {...data,retryAt:Date.now()+data.retryAfter*1000};
+        proof.value = '';
+        proof.disabled = proof.parentElement.hidden = resend.hidden = false;
+        saveCredentials.textContent = 'Подтвердить и сохранить';
+        settingsFeedback.dataset.error = 'false';
+        settingsFeedback.textContent = 'Код для изменения логина и пароля отправлен в Telegram. Он действует 5 минут.';
+        proof.focus();
+        return;
+      }
+      resetProof();
       fields.username.value = data.username;
       fields.password.value = fields.confirm.value = '';
-      byId('credentials-help').textContent = 'При смене пароля другие сеансы входа по паролю завершатся.';
+      byId('credentials-help').textContent = 'Подтвердите изменения новым кодом из Telegram. Сеансы входа по паролю завершатся.';
       settingsFeedback.dataset.error = 'false';
       settingsFeedback.textContent = 'Сохранено. Теперь можно войти по логину и паролю или через Telegram.';
     } catch {
       settingsFeedback.textContent = 'Не удалось сохранить. Проверьте подключение и повторите попытку.';
     } finally {
-      button.disabled = false;
-      if (canSkip && !settings.hidden && settingsFeedback.dataset.error === 'true') later.hidden = false;
+      saving = saveCredentials.disabled = false;
+      refreshProof();
+      if (canSkip && !settings.hidden && (requestCode || settingsFeedback.dataset.error === 'true')) later.hidden = false;
     }
-  };
+  }
 
   async function post(url, payload) {
     const response = await fetch(url, {
