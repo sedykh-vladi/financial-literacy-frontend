@@ -312,3 +312,39 @@ export async function configurePin(oldPin,newPin) {
   const key=await unwrap(next.wrapped,await pinKey(newPin,next.salt));
   await replaceProtection(previous,next,key,!previous,before);
 }
+
+async function deviceWrappingKey(secret) {
+  if (secret?.byteLength!==32) throw new Error('device');
+  return crypto.subtle.importKey('raw',secret,'AES-KW',false,['wrapKey','unwrapKey']);
+}
+
+// Keep the PIN out of the system prompt. Only the encrypted envelope persists.
+export async function authorizeDeviceChange(pin) {
+  const before=generation;
+  const previous=await phoneProtection();
+  if (!previous || previous.id!==unlocked?.id) throw new Error('changed');
+  const source=await checkPin(pin,previous,true);
+  const expires=Date.now()+90000;
+  return async (credential,secret)=>{
+    if (generation!==before || Date.now()>expires) throw new Error('changed');
+    const next={...previous,id:crypto.randomUUID(),errors:0,waitUntil:0};
+    let key=unlocked.key;
+    if (credential) {
+      const wrapping=await deviceWrappingKey(secret);
+      const wrapped=await crypto.subtle.wrapKey('raw',source,wrapping,'AES-KW');
+      next.device={id:credential.id,salt:credential.salt,wrapped};
+      key=await unwrap(wrapped,wrapping);
+    } else delete next.device;
+    await replaceProtection(previous,next,key,false,before);
+    return next.device;
+  };
+}
+
+export async function unlockWithDevice(device,secret) {
+  const before=generation;
+  const lock=await phoneProtection();
+  if (!lock?.device || lock.device.id!==device.id) throw new Error('changed');
+  const key=await unwrap(lock.device.wrapped,await deviceWrappingKey(secret));
+  if (generation!==before) throw new Error('changed');
+  unlocked={id:lock.id,key};
+}
