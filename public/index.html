@@ -29,6 +29,13 @@
       </div>
     </header>
 
+    <main id="storage-error" hidden>
+      <section class="app-screen card" role="alert">
+        <h1>Не удалось открыть журнал</h1>
+        <p>Проверьте свободное место и доступ к хранилищу браузера. Не очищайте данные сайта, чтобы сохранить неотправленные операции.</p>
+        <button type="button" id="retry-storage">Попробовать снова</button>
+      </section>
+    </main>
     <main id="login-screen" hidden>
       <section class="app-screen card login-card" aria-labelledby="login-title">
         <button id="login-back" type="button" hidden><span aria-hidden="true">←</span> Назад</button>

@@ -1,9 +1,9 @@
 import { syncExpenses, syncTag } from './sync.js';
 
 // Increment when changing a cached asset. The next worker switches the whole shell together.
-const shellCache = 'finance-shell-v40';
+const shellCache = 'finance-shell-v41';
 const shell = [
-  '/', '/app.css', '/app.js', '/login.js', '/expense.js', '/storage.js', '/sync.js', '/loans.js', '/planning.js',
+  '/', '/app.css', '/app.js', '/login.js', '/expense.js', '/storage.js', '/vault.js', '/sync.js', '/loans.js', '/planning.js',
   '/manifest.webmanifest', '/icon-192.png', '/icon-512.png',
 ];
 
