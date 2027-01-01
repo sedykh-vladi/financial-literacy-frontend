@@ -10,6 +10,7 @@ export function setupLogin(enterApp, reconnect) {
   const feedback = byId('login-feedback');
   const submit = byId('login-submit');
   const send = byId('send-code');
+  const register = byId('register');
   const sendLabel = byId('send-label');
   const telegramAction = sendLabel.textContent;
   const back = byId('login-back');
@@ -51,13 +52,16 @@ export function setupLogin(enterApp, reconnect) {
     intro.textContent = checking ? 'Отправили код в личный чат с ботом «Мои финансы». Он действует 5 минут.'
       : provider ? 'Введите пароль владельца, чтобы открыть журнал.' : 'Для первого входа нужно подключение к серверу.';
     byId('telegram-symbol').toggleAttribute('hidden',checking);
+    register.hidden = byId('login-divider').hidden = !telegram || checking;
     form.hidden = !provider;
     username.disabled = username.parentElement.hidden = !telegram || checking;
     password.disabled = password.parentElement.hidden = !provider || checking;
     code.disabled = code.parentElement.hidden = !checking;
     byId('login-retry').hidden = Boolean(provider);
     send.hidden = !telegram;
+    send.classList.toggle('cancel-edit',checking);
     send.disabled = busy || waiting > 0;
+    register.setAttribute('aria-disabled',String(send.disabled));
     sendLabel.textContent = waiting ? 'Новый код через ' + waiting + ' с' : checking ? 'Отправить ещё раз' : telegramAction;
     submit.disabled = busy;
     submit.textContent = 'Войти';
@@ -192,14 +196,24 @@ export function setupLogin(enterApp, reconnect) {
     send.focus();
   };
 
-  send.onclick = async () => {
-    if (busy || send.disabled) return;
+  function beginRequest() {
     busy = true;
     clearTimeout(timer);
     back.disabled = send.disabled = submit.disabled = true;
+    register.setAttribute('aria-disabled','true');
+    notice('');
+  }
+
+  register.onclick = event => {
+    event.preventDefault();
+    send.click();
+  };
+
+  send.onclick = async () => {
+    if (busy || send.disabled || send.hidden) return;
+    beginRequest();
     sendLabel.textContent = 'Отправляем…';
     password.value = '';
-    notice('');
     try {
       const result = await post('/api/session/telegram',{challengeId:challenge?.challengeId,restart:challenge?.restart});
       if (!result) return;
@@ -220,11 +234,8 @@ export function setupLogin(enterApp, reconnect) {
   form.onsubmit = async event => {
     event.preventDefault();
     if (busy || form.hidden) return;
-    busy = true;
-    clearTimeout(timer);
-    back.disabled = send.disabled = submit.disabled = true;
+    beginRequest();
     submit.textContent = 'Проверяем…';
-    notice('');
     try {
       const result = await post('/api/session',code.disabled
         ? {username:username.disabled ? undefined : username.value.trim(),password:password.value}
