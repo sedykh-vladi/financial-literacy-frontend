@@ -640,3 +640,6 @@ button.trend-open{margin:8px 0 0;width:auto;font-size:14px;display:block;margin-
 #lock-actions select {margin:0;width:auto;font-size:1rem}
 #pin-disable {color:var(--negative);background:transparent}
 #unlock-screen button,#phone-lock button {min-height:48px}
+#unlock-device {margin:0 0 20px}
+#unlock-device:not([hidden]) + form button {color:var(--accent);background:var(--soft)}
+.device-option {margin:14px 0;padding-top:10px;border-block:1px solid var(--border)}
