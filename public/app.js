@@ -8,6 +8,8 @@ import { SessionRequiredError, syncExpenses, syncTag } from './sync.js';
 const content = document.querySelector('#app-content');
 const nav = document.querySelector('.app-nav');
 const loginScreen = document.querySelector('#login-screen');
+const storageError = document.getElementById('storage-error');
+document.getElementById('retry-storage').onclick = () => location.reload();
 const login = setupLogin(completeLogin, restoreAccess);
 let loginProvider;
 const signOut = document.querySelector('#sign-out');
@@ -989,6 +991,7 @@ function setFeedback(element, message, error = false) {
 }
 
 function lockAccess(message = '') {
+  storageError.hidden = true;
   if (transactionCard.open) transactionCard.close();
   drafts.clear();
   accessGranted = false;
@@ -1051,10 +1054,19 @@ async function grantAccess(expiresAt, demo = false, session = {}) {
   else localStorage.removeItem(offlineDemoKey);
   if (localDevelopment && !expiresAt && !demo) localStorage.setItem(offlineLocalKey, '1');
   else localStorage.removeItem(offlineLocalKey);
-  // Start the server refresh alongside the local read. Only IndexedDB gates the first render.
-  scheduleSync();
-  await showExpenses().catch(reportReadError);
+  // Open the encrypted history before starting a sync or enabling new writes.
+  try { await showExpenses(); }
+  catch {
+    if (!accessGranted) return;
+    accessGranted = false;
+    syncing?.abort();
+    loginScreen.hidden = content.hidden = true;
+    storageError.hidden = false;
+    return;
+  }
   if (!accessGranted) return;
+  storageError.hidden = true;
+  scheduleSync();
   autofillCategories();
   save.disabled = false;
   login.close({method, username:session.username, provider:loginProvider});

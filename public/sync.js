@@ -11,7 +11,7 @@ export async function syncExpenses(signal) {
     return signal && AbortSignal.any ? AbortSignal.any([signal,timeout]) : timeout;
   }
   const pendingTransactions = await listPendingExpenses();
-  // IndexedDB returns keys in order, so categories precede subcategories and plans.
+  // listPlanning orders categories before subcategories and plans.
   for (const { status, ...row } of await listPlanning()) {
     if (status !== 'pending') continue;
     const result = await fetch('/api/planning', {

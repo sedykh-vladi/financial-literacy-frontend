@@ -1,170 +1,108 @@
-let database;
-
-function openDatabase() {
-  if (database) return database;
-
-  database = new Promise((resolve, reject) => {
-    // Older tabs cannot send new records using the old payload after this upgrade.
-    const request = indexedDB.open('finance-expenses', 6);
-    request.onupgradeneeded = ({ oldVersion }) => {
-      if (oldVersion < 6) request.result.createObjectStore('planning', { keyPath: 'id' });
-      if (oldVersion < 5) request.result.createObjectStore('loans', { keyPath: 'id' });
-      if (oldVersion === 0) {
-        const store = request.result.createObjectStore('expenses', { keyPath: 'id' });
-        store.createIndex('status', 'status');
-        return;
-      }
-
-      if (oldVersion >= 3) return;
-      const requestCursor = request.transaction.objectStore('expenses').openCursor();
-      requestCursor.onsuccess = () => {
-        const cursor = requestCursor.result;
-        if (!cursor) return;
-        cursor.update({ ...cursor.value, revision: 1 });
-        cursor.continue();
-      };
-    };
-    request.onsuccess = () => {
-      const db = request.result;
-      db.onversionchange = () => {
-        db.close();
-        database = undefined;
-      };
-      resolve(db);
-    };
-    request.onerror = () => reject(request.error);
-  }).catch((error) => {
-    database = undefined;
-    throw error;
-  });
-  return database;
-}
-
-async function useStore(mode, operation, storeName = 'expenses') {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(storeName, mode);
-    const request = operation(transaction.objectStore(storeName));
-    transaction.oncomplete = () => resolve(request.result);
-    transaction.onabort = () => reject(transaction.error ?? new Error('Storage transaction aborted'));
-  });
-}
+import { changeRows, readRows } from './vault.js';
 
 export function saveLocalExpense(expense) {
-  return useStore('readwrite', (store) => store.add({ ...expense, revision: 1, status: 'pending', addedAt: Date.now() }));
+  return changeRows('expenses',(rows,put)=>{
+    if (rows.has(expense.id)) throw new Error('Duplicate transaction');
+    put({...expense, revision:1, status:'pending', addedAt:Date.now()});
+  },expense.id);
 }
 
 export function listLocalExpenses() {
-  return useStore('readonly', (store) => store.getAll());
+  return readRows('expenses');
 }
 
 export function listPendingExpenses() {
-  return useStore('readonly', (store) => store.index('status').getAll('pending'));
+  return readRows('expenses',{pending:true});
 }
 
-async function changeAtRevision(id, revision, change) {
-  let changed = false;
-  await useStore('readwrite', (store) => {
-    const request = store.get(id);
-    request.onsuccess = () => {
-      const current = request.result;
-      if (current?.revision !== revision) return;
-      change(store, current);
-      changed = true;
-    };
-    return request;
-  });
-  return changed;
+function changeAtRevision(id,revision,change) {
+  return changeRows('expenses',(rows,put)=>{
+    const current = rows.get(id);
+    if (!current || current.revision !== revision) return false;
+    const next = change(current);
+    if (!next) return false;
+    put(next);
+    return true;
+  },id);
 }
 
 export function updateLocalExpense(expense, revision) {
-  return changeAtRevision(expense.id, revision, (store, current) => {
-    store.put({ ...current, ...expense, revision: revision + 1, status: 'pending' });
-  });
+  return changeAtRevision(expense.id,revision,current=>({
+    ...current,...expense,revision:revision+1,status:'pending',
+  }));
 }
 
 export function deleteLocalExpense(id, revision) {
-  return changeAtRevision(id, revision, (store, current) => {
-    store.put({ ...current, kind: current.kind ?? 'expense', revision: revision + 1, deleted: true, status: 'pending' });
-  });
+  return changeAtRevision(id,revision,current=>({
+    ...current,kind:current.kind ?? 'expense',revision:revision+1,deleted:true,status:'pending',
+  }));
 }
 
 export function updateStatus({ id, revision }, status) {
-  return changeAtRevision(id, revision, (store, current) => {
-    if (current.status !== 'pending') return;
-    store.put({ ...current, status });
-  });
+  return changeAtRevision(id,revision,current=>current.status==='pending' && {...current,status});
 }
 
 export function mergeServerExpenses(records) {
-  return useStore('readwrite', (store) => {
-    const request = store.getAll();
-    request.onsuccess = () => {
-      const local = new Map(request.result.map((record) => [record.id, record]));
-      for (const record of records) {
-        const current = local.get(record.id);
-        if (current && (current.status !== 'synced' || current.revision >= record.revision)) continue;
-        const synced = { ...record, status: 'synced' };
-        if (!record.deleted) synced.addedAt = current?.addedAt ?? Date.parse(`${record.date}T${record.time ?? '00:00'}`);
-        store.put(synced);
-      }
-    };
-    return request;
+  if (!records.length) return;
+  return changeRows('expenses',(local,put)=>{
+    for (const record of records) {
+      const current = local.get(record.id);
+      if (current && (current.status !== 'synced' || current.revision >= record.revision)) continue;
+      const synced = { ...record, status:'synced' };
+      if (!record.deleted) synced.addedAt = current?.addedAt ?? Date.parse(record.date+'T'+(record.time ?? '00:00'));
+      put(synced);
+    }
   });
 }
 
 export async function listLoanEntries() {
-  const rows = await useStore('readonly', store => store.getAll(), 'loans');
-  return rows.filter(row => !row.isDeleted);
+  return (await readRows('loans')).filter(row=>!row.isDeleted);
 }
 
 export function saveLoanEntry(entry) {
-  return useStore('readwrite', store => store.put(entry), 'loans');
+  return changeRows('loans',(_,put)=>{ put(entry); },entry.id);
 }
 
 export function mergeLoanEntries(entries) {
-  return useStore('readwrite', store => {
-    for (const entry of entries) store.put({ ...entry, status: 'synced' });
-    return store.count();
-  }, 'loans');
+  if (!entries.length) return;
+  return changeRows('loans',(local,put)=>{
+    for (const entry of entries) {
+      const previous = local.get(entry.id);
+      if (previous?.status==='pending') continue;
+      if (previous?.status==='synced' && Boolean(previous.isDeleted)===Boolean(entry.isDeleted)) continue;
+      put({...entry,status:'synced'});
+    }
+  });
 }
 
-export function listPlanning() {
-  return useStore('readonly', store => store.getAll(), 'planning');
+export async function listPlanning() {
+  // Sync sends parent categories before their children, independent of encrypted storage keys.
+  return (await readRows('planning')).sort((a,b)=>indexedDB.cmp(a.id,b.id));
 }
 
 export function addMissingLimits(rows) {
-  return useStore('readwrite', store => {
-    for (const { id, amount, label } of rows) {
-      const request = store.get(id);
-      request.onsuccess = () => {
-        if (!request.result) store.add({id, amount, label, revision:1, isDeleted:false, status:'pending'});
-      };
+  return changeRows('planning',(local,put)=>{
+    for (const {id,amount,label} of rows) {
+      if (!local.has(id)) put({id,amount,label,revision:1,isDeleted:false,status:'pending'});
     }
-    return store.count();
-  }, 'planning');
+  });
 }
 
 export function savePlanning(row) {
-  return useStore('readwrite', store => {
-    const request = store.get(row.id);
-    request.onsuccess = () => store.put({ ...row, isDeleted: row.isDeleted ?? false,
-      revision: (request.result?.revision ?? 0) + 1, status: 'pending' });
-    return request;
-  }, 'planning');
+  return changeRows('planning',(local,put)=>{
+    put({...row,isDeleted:row.isDeleted ?? false,revision:(local.get(row.id)?.revision ?? 0)+1,status:'pending'});
+  });
 }
 
 export function mergePlanning(records, status = 'synced') {
-  return useStore('readwrite', store => {
+  if (!records.length) return;
+  return changeRows('planning',(local,put)=>{
     for (const row of records) {
-      const request = store.get(row.id);
-      request.onsuccess = () => {
-        const previous = request.result;
-        if (previous && (previous.revision > row.revision ||
-            (previous.status === 'pending' && previous.revision !== row.revision))) return;
-        store.put({ ...row, status });
-      };
+      const previous = local.get(row.id);
+      if (previous && (previous.revision > row.revision ||
+          (previous.status === 'pending' && previous.revision !== row.revision) ||
+          (previous.status === status && previous.revision === row.revision))) continue;
+      put({...row,status});
     }
-    return store.count();
-  }, 'planning');
+  });
 }
