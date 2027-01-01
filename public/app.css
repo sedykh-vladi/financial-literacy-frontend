@@ -601,8 +601,13 @@ button.trend-open{margin:8px 0 0;width:auto;font-size:14px;display:block;margin-
 #login-feedback {margin-top:14px}
 #login-back {display:flex;align-items:center;gap:8px;min-height:44px;width:auto;margin:-10px 0 10px;padding:0 6px 0 0;background:transparent;color:var(--accent);font-size:.94rem}
 #login-back span {font-size:1.28rem}
-#send-code {display:flex;align-items:center;justify-content:center;gap:10px;margin-top:14px;padding:8px 4px;background:transparent;color:var(--accent);font-size:.94rem;line-height:1.4}
-#send-label {max-width:23ch;text-wrap:balance}
+#register {display:inline-flex;align-items:center;justify-self:start;min-height:44px;margin:-12px 0 2px;font-size:.875rem;font-weight:550;text-underline-offset:3px}
+#register:hover {text-decoration:underline}
+#register[aria-disabled=true] {color:var(--muted);cursor:default;text-decoration:none}
+#login-divider {display:flex;align-items:center;gap:14px;color:var(--muted);font-size:.875rem;margin:16px 0}
+#login-divider::before,#login-divider::after {content:"";flex:1;height:1px;background:var(--border)}
+#send-code {display:flex;align-items:center;justify-content:center;gap:9px;margin:0;background:var(--paper);border:1px solid var(--border);color:var(--ink)}
+#send-code.cancel-edit {margin-top:10px;border-color:transparent;background:transparent;color:var(--accent);font-size:.92rem}
 #send-code:hover:enabled,#credentials-later:hover {background:var(--soft)}
 #send-code:disabled {color:var(--muted)}
 #credentials-later {display:grid;place-items:center;min-height:44px;margin-top:10px;border-radius:12px;font-size:.94rem;font-weight:600}
