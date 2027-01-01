@@ -600,3 +600,5 @@ button.trend-open{margin:8px 0 0;width:auto;font-size:14px;display:block;margin-
 .login-card #send-code.cancel-edit {margin-top:10px;background:transparent;color:var(--accent);font-size:.92rem}
 .login-card button:disabled {cursor:default;opacity:.76}
 #login-feedback {margin-top:14px}
+#login-back {display:flex;align-items:center;gap:8px;min-height:44px;width:auto;margin:-10px 0 10px;padding:0 6px 0 0;background:transparent;color:var(--accent);font-size:.94rem}
+#login-back span {font-size:1.28rem}

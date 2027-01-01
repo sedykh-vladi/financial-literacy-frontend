@@ -10,6 +10,7 @@ export function setupLogin(enterApp, reconnect) {
   const feedback = byId('login-feedback');
   const submit = byId('login-submit');
   const send = byId('send-code');
+  const back = byId('login-back');
   const code = byId('login-code');
   const password = byId('owner-password');
   let provider, challenge, timer, busy = false;
@@ -35,7 +36,10 @@ export function setupLogin(enterApp, reconnect) {
       notice('Время действия кода истекло. Запросите новый.', true);
     }
     const waiting = Math.max(0, Math.ceil((retryAt-now)/1000));
-    const checking = telegram && Boolean(challenge);
+    const resume = telegram && challenge?.paused;
+    const checking = telegram && Boolean(challenge) && !resume;
+    back.hidden = !checking;
+    back.disabled = busy;
     title.textContent = telegram ? (checking ? 'Введите код' : 'Вход через Telegram') : 'Вход';
     intro.textContent = telegram ? (checking ? 'Отправили шесть цифр в личный чат с ботом. Код действует 5 минут.'
       : 'Получите одноразовый код в Telegram на привязанном аккаунте владельца.')
@@ -46,12 +50,12 @@ export function setupLogin(enterApp, reconnect) {
     code.disabled = code.parentElement.hidden = !checking;
     byId('login-retry').hidden = Boolean(provider);
     send.hidden = !telegram;
-    send.disabled = busy || waiting > 0;
+    send.disabled = busy || (!resume && waiting > 0);
     send.classList.toggle('cancel-edit',checking);
-    send.textContent = waiting ? 'Новый код через ' + waiting + ' с' : checking ? 'Отправить ещё раз' : 'Получить код';
+    send.textContent = resume ? 'Ввести код из Telegram' : waiting ? 'Новый код через ' + waiting + ' с' : checking ? 'Отправить ещё раз' : 'Получить код';
     submit.disabled = busy;
     submit.textContent = 'Войти';
-    if (checking || waiting) timer = setTimeout(render,1000);
+    if (challenge || waiting) timer = setTimeout(render,1000);
   }
 
   function open(method, message = '') {
@@ -106,11 +110,26 @@ export function setupLogin(enterApp, reconnect) {
     return data;
   }
 
+  function showCodeStep(visible) {
+    if (visible) delete challenge.paused;
+    else challenge.paused = true;
+    sessionStorage.setItem(pendingKey,JSON.stringify(challenge));
+    code.value = '';
+    notice('');
+    render();
+    (visible ? code : send).focus();
+  }
+
+  back.onclick = () => {
+    if (!busy && challenge) showCodeStep(false);
+  };
+
   send.onclick = async () => {
     if (busy || send.disabled) return;
+    if (challenge?.paused && challenge.expiresAt > Date.now()) return showCodeStep(true);
     busy = true;
     clearTimeout(timer);
-    send.disabled = submit.disabled = true;
+    back.disabled = send.disabled = submit.disabled = true;
     send.textContent = 'Отправляем…';
     notice('');
     try {
@@ -135,7 +154,7 @@ export function setupLogin(enterApp, reconnect) {
     if (busy || form.hidden) return;
     busy = true;
     clearTimeout(timer);
-    send.disabled = submit.disabled = true;
+    back.disabled = send.disabled = submit.disabled = true;
     submit.textContent = 'Проверяем…';
     notice('');
     try {
