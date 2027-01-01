@@ -36,8 +36,7 @@ export function setupLogin(enterApp, reconnect) {
       notice('Время действия кода истекло. Запросите новый.', true);
     }
     const waiting = Math.max(0, Math.ceil((retryAt-now)/1000));
-    const resume = telegram && challenge?.paused;
-    const checking = telegram && Boolean(challenge) && !resume;
+    const checking = telegram && Boolean(challenge) && !challenge.restart;
     back.hidden = !checking;
     back.disabled = busy;
     title.textContent = telegram ? (checking ? 'Введите код' : 'Вход через Telegram') : 'Вход';
@@ -50,9 +49,9 @@ export function setupLogin(enterApp, reconnect) {
     code.disabled = code.parentElement.hidden = !checking;
     byId('login-retry').hidden = Boolean(provider);
     send.hidden = !telegram;
-    send.disabled = busy || (!resume && waiting > 0);
+    send.disabled = busy || waiting > 0;
     send.classList.toggle('cancel-edit',checking);
-    send.textContent = resume ? 'Ввести код из Telegram' : waiting ? 'Новый код через ' + waiting + ' с' : checking ? 'Отправить ещё раз' : 'Получить код';
+    send.textContent = waiting ? 'Новый код через ' + waiting + ' с' : checking ? 'Отправить ещё раз' : 'Получить код';
     submit.disabled = busy;
     submit.textContent = 'Войти';
     if (challenge || waiting) timer = setTimeout(render,1000);
@@ -110,30 +109,26 @@ export function setupLogin(enterApp, reconnect) {
     return data;
   }
 
-  function showCodeStep(visible) {
-    if (visible) delete challenge.paused;
-    else challenge.paused = true;
+  back.onclick = () => {
+    if (busy || !challenge) return;
+    retryAt = 0;
+    challenge = {...challenge, restart:true, retryAt};
     sessionStorage.setItem(pendingKey,JSON.stringify(challenge));
     code.value = '';
     notice('');
     render();
-    (visible ? code : send).focus();
-  }
-
-  back.onclick = () => {
-    if (!busy && challenge) showCodeStep(false);
+    send.focus();
   };
 
   send.onclick = async () => {
     if (busy || send.disabled) return;
-    if (challenge?.paused && challenge.expiresAt > Date.now()) return showCodeStep(true);
     busy = true;
     clearTimeout(timer);
     back.disabled = send.disabled = submit.disabled = true;
     send.textContent = 'Отправляем…';
     notice('');
     try {
-      const result = await post('/api/session/telegram',{challengeId:challenge?.challengeId});
+      const result = await post('/api/session/telegram',{challengeId:challenge?.challengeId,restart:challenge?.restart});
       if (!result) return;
       if (!/^[\w-]{43}$/.test(result.challengeId) || !(result.expiresAt > Date.now())) throw new Error('Invalid challenge');
       retryAt = Date.now() + result.retryAfter*1000;
@@ -145,7 +140,7 @@ export function setupLogin(enterApp, reconnect) {
     } finally {
       busy = false;
       render();
-      if (challenge) code.focus();
+      if (!code.disabled) code.focus();
     }
   };
 
