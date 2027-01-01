@@ -3,8 +3,11 @@ import { randomBytes } from 'node:crypto';
 import { mock } from 'node:test';
 import { withBrowser, withServer } from './runtime.mjs';
 
-let code, sends = 0, requests = 0;
-const telegram = {ownerId:'777', matchesUsername:name=>name==='my_owner', async sendCode(value) { code = value; sends++; }};
+let code, confirmation, sends = 0, requests = 0;
+const telegram = {ownerId:'777', matchesUsername:name=>name==='my_owner', async sendCode(value,purpose) {
+  if (purpose==='credentials') confirmation=value;
+  else {code=value; sends++;}
+}};
 // Advance only the test server's clock between two successful Telegram logins.
 mock.timers.enable({apis:['Date'],now:Date.now()});
 
@@ -160,12 +163,27 @@ await withBrowser(browser => withServer(async (origin,server) => {
     await page.fill('#credentials-form [name=username]','Владелец');
     await page.fill('#credentials-form [name=password]',secret);
     await page.fill('#credentials-form [name=confirm]',secret+'a');
-    await page.click('#credentials-form button');
+    await page.click('#credentials-form [type=submit]');
     assert.match(await page.textContent('#credentials-feedback'),/не совпадают/);
+    assert.equal(confirmation,undefined);
     await page.fill('#credentials-form [name=confirm]',secret);
-    await page.click('#credentials-form button');
-    await page.waitForSelector('#credentials-feedback[data-error=false]');
+    const requestCode=page.waitForRequest(req=>req.url().endsWith('/api/session/credentials') && req.method()==='POST');
+    await page.click('#credentials-form [type=submit]');
+    assert.deepEqual((await requestCode).postDataJSON(),{});
+    const proof=page.getByLabel('Код подтверждения из Telegram');
+    await proof.waitFor();
+    assert.match(confirmation,/^\d{6}$/);
+    assert.equal(await page.isDisabled('#credentials-resend'),true);
+    await proof.fill(confirmation==='123456'?'000000':'123456');
+    await page.click('#credentials-form [type=submit]');
+    await page.getByText('Неверный код.',{exact:false}).waitFor();
+    await proof.fill(confirmation);
+    await page.click('#credentials-form [type=submit]');
+    await page.waitForSelector('#credentials-form [name=proof]',{state:'hidden'});
+    assert.match(await page.textContent('#credentials-feedback'),/Сохранено/);
+    assert.equal(await proof.inputValue(),'');
     assert.equal(await page.inputValue('#credentials-form [name=password]'),'');
+    console.log('ok fresh Telegram confirmation required for password setup');
     await page.click('#sign-out');
     await telegramButton.waitFor();
     assert.equal(await page.textContent('#login-feedback'),'');

@@ -200,7 +200,11 @@
             <label>Логин<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required></label>
             <label>Новый пароль<input name="password" type="password" autocomplete="new-password" minlength="16" maxlength="256" placeholder="Не менее 16 символов" required></label>
             <label>Повторите пароль<input name="confirm" type="password" autocomplete="new-password" minlength="16" maxlength="256" required></label>
-            <button type="submit">Сохранить логин и пароль</button>
+            <label hidden>Код подтверждения из Telegram
+              <input name="proof" type="text" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" enterkeyhint="go" aria-describedby="credentials-feedback" placeholder="6 цифр" required disabled>
+            </label>
+            <button type="submit">Получить код подтверждения</button>
+            <button type="button" class="cancel-edit" id="credentials-resend" hidden>Отправить ещё раз</button>
           </form>
           <p class="feedback" id="credentials-feedback" role="status"></p>
           <a id="credentials-later" href="#expenses" hidden>Продолжить без пароля</a>
